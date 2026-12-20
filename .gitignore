@@ -9,6 +9,8 @@ sonix-player/sonix_launch
 
 sonix-player/build_target
 sonix-player/build_host
+sonix-player/build_macos
+sonix-player/runtime/R1/
 sonix-player/build_gen
 
 # The streaming keys: in the clear, the key that seals them, and the sealed
@@ -43,3 +45,5 @@ sonix-packer/r1_original.upt
 sonix-packer/sonix_launch
 
 sonix-player/tmp/
+
+sonix-player/tools/__pycache__/

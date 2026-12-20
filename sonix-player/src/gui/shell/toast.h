@@ -32,6 +32,14 @@ void toast_plain(const char *text);
 // own symbol says more than a tick does: a bookmark saved wears a bookmark.
 void toast_glyph(const lv_image_dsc_t *glyph, const char *text);
 
+// A bar along the bottom with a sentence and one action ("Undo"), up for a
+// few seconds. Unlike the cards above it does not cover the page: the list
+// stays usable while it shows. `action` runs at most once, and only if the
+// button is tapped before the bar goes; a newer bar replaces an older one,
+// whose action is then dropped.
+typedef void (*toast_action_cb_t)(void *user);
+void toast_undo(const char *text, toast_action_cb_t action, void *user);
+
 // The card with a spinner instead of a glyph, for work the user waits on. It
 // stays, and a tap does not take it away, until toast_busy_end() or the next
 // toast replaces it.

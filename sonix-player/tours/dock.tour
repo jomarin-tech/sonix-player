@@ -1,0 +1,13 @@
+shot d1_home.png
+key 2
+wait 500
+shot d2_library.png
+tap 115 150
+wait 900
+shot d3_alltracks.png
+play
+wait 600
+shot d4_playing.png
+tap 200 660
+wait 900
+shot d5_player.png

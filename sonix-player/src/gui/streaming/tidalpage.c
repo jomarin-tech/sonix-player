@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
-#include <malloc.h>
+#include <unistd.h>
 
 #include "src/gui/shell/confirm.h"
 #include "src/gui/fonts/fonts.h"
@@ -693,7 +693,7 @@ static void art_drop_cb(lv_timer_t *timer) {
 	// 7200 bytes, well under the 96 kB mmap threshold main.c sets, so the
 	// thumbnails come out of the heap rather than out of their own mappings
 	// and freeing them alone leaves the arena holding the space.
-	malloc_trim(0);
+	heap_trim();
 }
 
 static void list_loaded_cb(lv_event_t *e) {

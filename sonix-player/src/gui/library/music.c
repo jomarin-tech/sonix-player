@@ -3,6 +3,7 @@
 #include "lvgl/lvgl.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "src/gui/library/browser.h"
@@ -73,7 +74,7 @@ static const struct {
 	[MUSIC_TILE_MOST_PLAYED] = {"most_played",
 								{"music_most_played", &icon_menu_most_played, NULL, open_most_played}},
 	[MUSIC_TILE_PLAYLISTS] = {"playlists", {"playlists", &icon_menu_playlist, NULL, open_playlists}},
-	[MUSIC_TILE_BROWSE] = {"browse", {"music_browse", &icon_menu_explorer, NULL, open_browse}},
+	[MUSIC_TILE_BROWSE] = {"browse", {"home_folders", &icon_menu_explorer, NULL, open_browse}},
 };
 
 static music_tile_t in_use[MUSIC_TILE_COUNT];
@@ -130,6 +131,21 @@ static void order_load(void) {
 	hidden_n = 0;
 	in_use_n = parse_list(config_get("music", "tiles", ""), in_use);
 	hidden_n = parse_list(config_get("music", "tiles_hidden", ""), hidden);
+	// Never arranged: the six destinations of the R1 library, in its order.
+	// The rest stay one tap away under Music settings > Rearrange, and as
+	// filters on the lists themselves.
+	if (in_use_n == 0 && hidden_n == 0) {
+		static const music_tile_t R1_TILES[] = {MUSIC_TILE_ALBUMS,	   MUSIC_TILE_ARTISTS,	  MUSIC_TILE_ALL,
+												MUSIC_TILE_BROWSE,	   MUSIC_TILE_FAVOURITES, MUSIC_TILE_PLAYLISTS};
+		for (size_t i = 0; i < sizeof(R1_TILES) / sizeof(R1_TILES[0]); i++) {
+			in_use[in_use_n++] = R1_TILES[i];
+		}
+		for (int i = 0; i < MUSIC_TILE_COUNT; i++) {
+			if (!listed(in_use, in_use_n, (music_tile_t)i)) {
+				hidden[hidden_n++] = (music_tile_t)i;
+			}
+		}
+	}
 	// Whatever neither list names is in use, at the end, in the usual order.
 	for (int i = 0; i < MUSIC_TILE_COUNT; i++) {
 		if (!listed(in_use, in_use_n, (music_tile_t)i) && !listed(hidden, hidden_n, (music_tile_t)i)) {
@@ -363,8 +379,24 @@ static bool pull_can_start(void *user, const lv_point_t *at) {
 void music_init(gui_config_t *cfg) {
 	// Built empty and filled from the saved order. With more tiles than the
 	// three rows other sections have, the page scrolls to the rest.
-	grid_cfg = cfg;
-	lv_obj_t *grid = gridpage_build(music_screen, cfg, NULL, 0, 2, 3, true);
+	// The dock stands over the foot of the page, so the tiles are sized for
+	// what is left above it.
+	gui_config_t above_dock = {
+		.screen_width = cfg->screen_width,
+		.screen_height = cfg->screen_height - (UI_NAV_H + UI_MINI_H + 16),
+		.padding = cfg->padding,
+		.top_bar_height = cfg->top_bar_height,
+		.sd_root_path = cfg->sd_root_path,
+	};
+	static gui_config_t *kept;
+	kept = malloc(sizeof(*kept));
+	if (!kept) {
+		kept = cfg;
+	} else {
+		memcpy(kept, &above_dock, sizeof(*kept));
+	}
+	grid_cfg = kept;
+	lv_obj_t *grid = gridpage_build(music_screen, grid_cfg, NULL, 0, 2, 3, true);
 	tile_grid = grid;
 	gridpage_set_scrolling(grid);
 	music_rebuild_tiles();
@@ -378,7 +410,7 @@ void music_init(gui_config_t *cfg) {
 	pulldown_set_enabled(music_pull_to_check());
 
 	// Two buttons in the corner, so the heading has to be told to clear them.
-	settingsrow_title_corner_slots(settingsrow_title(music_screen, cfg, "music"), cfg, 2);
+	settingsrow_title_corner_slots(settingsrow_title(music_screen, cfg, "dock_library"), cfg, 2);
 
 	lv_obj_t *settings_btn = corner_button(cfg, 0, &icon_music_settings);
 	lv_obj_add_event_cb(settings_btn, switch_screen_cb, LV_EVENT_CLICKED, musicsettings_screen);

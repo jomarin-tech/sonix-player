@@ -1,0 +1,5 @@
+key 1
+wait 500
+tap 400 373
+wait 700
+shot more1.png

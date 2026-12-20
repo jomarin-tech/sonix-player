@@ -1,7 +1,9 @@
 #ifndef AUDIO_H
 #define AUDIO_H
 
+#ifndef MACOS_BUILD
 #include <alsa/asoundlib.h>
+#endif
 #include <stdbool.h>
 #include <stddef.h>
 

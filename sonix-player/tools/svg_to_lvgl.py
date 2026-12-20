@@ -383,6 +383,25 @@ ICONS = [
     # The heart that jumps out when the coffee QR code is closed. 160 px
     # because the animation grows it to 1:1 and no further.
     ("heart.svg", "heart", 160),
+    # Sonix R1 redesign: the bottom navigation, the playback screensaver and
+    # the mini-player. 30 px in the nav bar and rows, 44/52 px for transport.
+    ("r1-home.svg", "nav_home", 30),
+    ("r1-library.svg", "nav_library", 30),
+    ("r1-settings.svg", "nav_settings", 30),
+    ("r1-lock.svg", "lock", 30),
+    ("r1-lock.svg", "lock_large", 56),
+    ("r1-heart.svg", "heart_outline", 30),
+    ("r1-heart-filled.svg", "heart_filled", 30),
+    ("r1-grid.svg", "grid", 26),
+    ("r1-sliders.svg", "sliders", 26),
+    ("r1-mic.svg", "lyrics", 26),
+    ("r1-swipe-up.svg", "swipe_up", 26),
+    ("list-queue.svg", "queue_small", 24),
+    ("skip-back.svg", "transport_prev", 40),
+    ("skip-forward.svg", "transport_next", 40),
+    ("play.svg", "transport_play", 44),
+    ("pause.svg", "transport_pause", 44),
+    ("skip-forward.svg", "mini_next", 28),
 ]
 
 # Main menu and section tiles, which keep their own colours and are therefore

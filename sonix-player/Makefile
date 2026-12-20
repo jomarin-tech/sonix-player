@@ -28,6 +28,7 @@ CROSS_CXX ?= $(ROCKBOX_TOOLCHAIN_DIR)/bin/mipsel-rockbox-linux-gnu-g++
 # lv_event_private.h, lv_roller_private.h and others) from src/.
 LVGL_VER = 9.6.0
 
+ifneq ($(MAKECMDGOALS),clean-macos)
 # Self-bootstrap: clone LVGL if it doesn't exist yet before evaluating variables
 ifeq ($(wildcard $(LVGL_DIR)),)
 $(info Cloning LVGL v$(LVGL_VER)...)
@@ -37,7 +38,7 @@ endif
 # Read out of the headers, so a checkout with no git history still answers.
 # All three places are tried: the macros sit in lvgl.h up to 9.1, in
 # lv_version.h from 9.2 and in include/lvgl/lv_version.h from 9.6.
-LVGL_VER_FOUND := $(shell sed -n 's/^\#define LVGL_VERSION_\(MAJOR\|MINOR\|PATCH\) *\([0-9]*\).*/\2/p' \
+LVGL_VER_FOUND := $(shell sed -En 's/^\#define LVGL_VERSION_(MAJOR|MINOR|PATCH) *([0-9]+).*/\2/p' \
 					$(LVGL_DIR)/include/lvgl/lv_version.h $(LVGL_DIR)/lv_version.h $(LVGL_DIR)/lvgl.h \
 					2>/dev/null | head -3 | paste -sd. -)
 ifneq ($(LVGL_VER_FOUND),)
@@ -45,6 +46,7 @@ ifneq ($(LVGL_VER_FOUND),$(LVGL_VER))
 $(warning lvgl/ holds $(LVGL_VER_FOUND) and this player needs $(LVGL_VER).)
 $(warning Remove the lvgl directory and run make again to fetch the right one.)
 $(error wrong LVGL version)
+endif
 endif
 endif
 
@@ -393,8 +395,18 @@ build_target/lvgl/%.o: $(LVGL_DIR)/%.c $(TARGET_FLAGS_STAMP)
 	$(CROSS_CC) $(TARGET_CFLAGS) $(TARGET_OPT) -c $< -o $@
 
 # For the Zed/clangd LSP: autofill and hover popups.
+MACOS_GOALS := $(filter macos %-macos,$(MAKECMDGOALS))
+ifeq ($(MAKECMDGOALS),compile_commands.json)
+ifeq ($(shell uname -s),Darwin)
+MACOS_GOALS := compile_commands.json
+endif
+endif
+ifneq ($(MACOS_GOALS),)
+include make/macos.mk
+else
 compile_commands.json:
 	@python3 generate_compile_commands.py
+endif
 
 clean:
 	rm -rf build_host build_target build_gen $(HOST_BIN) $(TARGET_BIN) $(TARGET_DEBUG_BIN) $(LAUNCH_BIN) compile_commands.json compile_flags.txt

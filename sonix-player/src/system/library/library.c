@@ -2309,6 +2309,27 @@ long long library_history_revision(void) {
 	return newest;
 }
 
+bool library_history_entry_artist(long long id, char *artist, size_t artist_size) {
+	if (!artist || artist_size == 0) {
+		return false;
+	}
+	artist[0] = '\0';
+	pthread_mutex_lock(&db_lock);
+	bool found = false;
+	sqlite3_stmt *stmt = NULL;
+	if (db && sqlite3_prepare_v2(db, "SELECT artist FROM PLAY_HISTORY WHERE id = ?1", -1, &stmt, NULL) == SQLITE_OK) {
+		sqlite3_bind_int64(stmt, 1, id);
+		if (sqlite3_step(stmt) == SQLITE_ROW) {
+			const unsigned char *a = sqlite3_column_text(stmt, 0);
+			snprintf(artist, artist_size, "%s", a ? (const char *)a : "");
+			found = a && a[0];
+		}
+		sqlite3_finalize(stmt);
+	}
+	pthread_mutex_unlock(&db_lock);
+	return found;
+}
+
 bool library_history_entry(long long id, char *path, size_t path_size, char *name, size_t name_size) {
 	pthread_mutex_lock(&db_lock);
 	bool found = false;

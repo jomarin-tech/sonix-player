@@ -62,7 +62,11 @@ static bool file_version_read(const char *path, file_version_t *out) {
 	}
 	snprintf(out->path, sizeof(out->path), "%s", path);
 	out->size = st.st_size;
+#ifdef MACOS_BUILD
+	out->mtime = st.st_mtimespec;
+#else
 	out->mtime = st.st_mtim;
+#endif
 	return true;
 }
 
@@ -1001,7 +1005,9 @@ static const unsigned char *mp3_window_at(mp3_window_t *w, long pos, size_t want
 		w->len = fread(w->buf, 1, room, w->f);
 		w->at = pos;
 		if (w->drop_cache && pos - w->dropped >= MP3_DROP_EVERY) {
+#ifdef POSIX_FADV_DONTNEED
 			posix_fadvise(fileno(w->f), (off_t)w->dropped, (off_t)(pos - w->dropped), POSIX_FADV_DONTNEED);
+#endif
 			w->dropped = pos;
 		}
 		if (w->len < want) {
@@ -1243,7 +1249,9 @@ static bool mp3_index_scan(const char *path, long start, long avail, uint64_t de
 	drmp3_uint32 count = 1 + mp3_scan(&sc, spacing, pts + 1, MP3_INDEX_MAX_POINTS - 1);
 
 	if (drop_cache && sc.pos > w->dropped) {
+#ifdef POSIX_FADV_DONTNEED
 		posix_fadvise(fileno(w->f), (off_t)w->dropped, (off_t)(sc.pos - w->dropped), POSIX_FADV_DONTNEED);
+#endif
 	}
 	fclose(w->f);
 	free(w);

@@ -24,6 +24,9 @@
 #include "src/gui/nowplaying/trackmenu.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/shell/playback_model.h"
+#include "src/gui/shell/dock.h"
+#include "src/gui/shell/custom_theme.h"
 #include "src/gui/shell/toast.h"
 #include "src/gui/shell/topbar.h"
 #include "src/system/device/power.h"
@@ -136,6 +139,12 @@ static void smooth_timer_sync(void) {
 // slowly rather than not at all while stopped: the audio thread can report
 // STOPPED for a moment in the middle of a track change, and a UI that stopped
 // polling on that reading would stay frozen until the next touch.
+// The R1 arrangement's geometry (see r1_restyle).
+#define R1_HEADER_Y 30
+#define R1_COVER_TOP 92
+#define R1_COVER_SIZE 352
+#define R1_COVER_GAP 12
+
 #define POLL_PERIOD_PLAYING_MS 500
 #define POLL_PERIOD_IDLE_MS 2000
 
@@ -715,7 +724,7 @@ static void apply_playback_status(audio_status_t status) {
 	// it opens a fresh connection to the same one.
 	lv_image_set_src(play_btn_icon,
 					 live_mode ? (playing ? &icon_stop : &icon_play) : (playing ? &icon_pause : &icon_play));
-	lv_obj_set_style_image_recolor(play_btn_icon, chrome_accent(), 0);
+	lv_obj_set_style_image_recolor(play_btn_icon, theme()->on_accent, 0);
 	lv_obj_set_style_image_recolor_opa(play_btn_icon, LV_OPA_COVER, 0);
 
 	// Keep polling either way, just less often when nothing is playing. The
@@ -955,6 +964,8 @@ static void cover_show(bool have_cover) {
 }
 
 static void set_over_cover(bool on) {
+	// The controls sit on the plain page in the R1 design: never over artwork.
+	on = false;
 	chrome_over_cover = on;
 
 	lv_obj_t *const text_objs[] = {song_title_label, elapsed_label, remaining_label};
@@ -998,13 +1009,14 @@ static void set_over_cover(bool on) {
 	// as the brightest thing on screen. The one case it has to go dark is the
 	// light theme with no cover -- a white disc on a near-white panel is
 	// invisible.
+	// The accent disc with on-accent ink: the same play button as the
+	// screensaver and the control centre.
 	if (play_btn) {
-		bool white_disc = on || theme()->dark;
-		lv_obj_set_style_bg_color(play_btn, white_disc ? lv_color_white() : theme()->surface_pressed, 0);
+		lv_obj_set_style_bg_color(play_btn, theme()->accent, 0);
 		lv_obj_set_style_bg_opa(play_btn, LV_OPA_COVER, 0);
 	}
 	if (play_btn_icon) {
-		lv_obj_set_style_image_recolor(play_btn_icon, chrome_accent(), 0);
+		lv_obj_set_style_image_recolor(play_btn_icon, theme()->on_accent, 0);
 		lv_obj_set_style_image_recolor_opa(play_btn_icon, LV_OPA_COVER, 0);
 	}
 
@@ -3413,13 +3425,14 @@ static void apply_cover_result(void) {
 		cover_show(true);
 
 		if (new_backdrop.pixels) {
+			// Kept for the screensaver's Images mode and anyone borrowing it,
+			// but no longer drawn: the R1 design puts the controls on the plain
+			// page so text and transport never take their colour from artwork.
 			current_backdrop = new_backdrop;
 			current_backdrop.dsc.data = current_backdrop.pixels;
-			lv_obj_set_style_bg_image_src(player_menu, &current_backdrop.dsc, 0);
 		}
 
-		// The dark backdrop is up: light chrome, in both themes.
-		set_over_cover(true);
+		set_over_cover(false);
 
 		// And the sleeve's own colour, which is what the alternative layout is
 		// drawn in: the one an album's page is painted in (cover_page_tone),
@@ -3592,6 +3605,7 @@ static void refresh_now_playing(void) {
 	lyrics_request(&state);
 
 	refresh_cover(file);
+	playback_model_kick();
 }
 
 // The parts of the now-playing display a live stream changes while it runs:
@@ -3781,12 +3795,14 @@ static void update_fav_button(void) {
 	// filled one keeps the yellow, which is the same on every page of the
 	// player and is what says "favourite" rather than "here is the album's
 	// colour again".
+	// The R1 design's heart, filled in the accent when it is a favourite --
+	// the same glyph the screensaver shows.
 	if (starred) {
-		lv_image_set_src(fav_btn_icon, &icon_star_filled);
-		lv_obj_set_style_image_recolor(fav_btn_icon, lv_color_make(246, 211, 45), 0); // Adwaita yellow
+		lv_image_set_src(fav_btn_icon, &icon_heart_filled);
+		lv_obj_set_style_image_recolor(fav_btn_icon, theme()->accent, 0);
 	} else {
-		lv_image_set_src(fav_btn_icon, &icon_star);
-		lv_obj_set_style_image_recolor(fav_btn_icon, layout_alt_now ? alt_ink() : lv_color_make(150, 150, 150), 0);
+		lv_image_set_src(fav_btn_icon, &icon_heart_outline);
+		lv_obj_set_style_image_recolor(fav_btn_icon, theme()->text_secondary, 0);
 	}
 	lv_obj_set_style_image_recolor_opa(fav_btn_icon, LV_OPA_COVER, 0);
 }
@@ -4613,6 +4629,7 @@ player_layout_t player_layout_get(void) { return layout_choice; }
 bool player_cover_accent(void) { return cover_accent; }
 
 void player_cover_accent_set(bool on) {
+	on = false; // the R1 design never takes the controls' colour from artwork
 	if (on == cover_accent) {
 		return;
 	}
@@ -4623,6 +4640,7 @@ void player_cover_accent_set(bool on) {
 }
 
 void player_layout_set(player_layout_t layout) {
+	layout = PLAYER_LAYOUT_STANDARD; // one arrangement in the R1 design
 	if (layout == layout_choice) {
 		return;
 	}
@@ -4867,6 +4885,7 @@ void player_sheet_open(bool animate) {
 	}
 
 	sheet_move_to(0, animate);
+	dock_sync();
 }
 
 static void sheet_hidden_anim_ready_cb(lv_anim_t *a) {
@@ -4874,6 +4893,7 @@ static void sheet_hidden_anim_ready_cb(lv_anim_t *a) {
 	if (!sheet_open) {
 		lv_obj_set_hidden(player_screen, true);
 	}
+	dock_sync();
 	// Whatever page the close landed on, the chevron's visibility is settled
 	// once more now that the last animation frame has run -- the fix for the
 	// chevron flashing on the main menu for a frame on the way back to it.
@@ -4905,6 +4925,7 @@ void player_sheet_close(bool animate) {
 		back_btn_translate(0);
 		lv_obj_set_hidden(player_screen, true);
 		back_btn_sync_visibility();
+		dock_sync();
 		return;
 	}
 
@@ -5085,6 +5106,121 @@ void player_sheet_attach_drag(lv_obj_t *obj, bool opening) {
 }
 
 // Builds the player sheet: artwork, controls and the poll that drives them.
+// --- The R1 arrangement ---------------------------------------------------------
+//
+// Header ("Now playing", the menu), the sleeve, title and artist with the
+// heart, progress, the transport at the same geometry as the screensaver, and
+// a row of labelled secondary controls: playback mode, Lyrics, Queue.
+
+static lv_obj_t *r1_header_title;
+static lv_obj_t *r1_lyrics_btn;
+static lv_obj_t *r1_queue_btn;
+
+static void r1_lyrics_cb(lv_event_t *e) {
+	(void)e;
+	lyrics_commit(!lyrics_wanted);
+	if (!lyrics_has_words()) {
+		toast_plain(tr("player_no_lyrics"));
+	}
+}
+
+static void r1_queue_cb(lv_event_t *e) {
+	(void)e;
+	trackmenu_open_queue();
+}
+
+static lv_obj_t *r1_text_button(lv_obj_t *parent, const lv_image_dsc_t *icon, const char *text, lv_event_cb_t cb) {
+	lv_obj_t *btn = lv_obj_create(parent);
+	lv_obj_remove_style_all(btn);
+	lv_obj_set_size(btn, LV_SIZE_CONTENT, 56);
+	lv_obj_set_style_pad_hor(btn, 12, 0);
+	lv_obj_set_style_pad_column(btn, 8, 0);
+	lv_obj_set_style_radius(btn, 28, 0);
+	lv_obj_add_style(btn, &theme_style_card_pressed, LV_STATE_PRESSED);
+	lv_obj_set_clickable(btn, true);
+	lv_obj_set_scrollable(btn, false);
+	lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	if (icon) {
+		lv_obj_t *img = lv_image_create(btn);
+		lv_image_set_src(img, icon);
+		lv_obj_add_style(img, &theme_style_icon, 0);
+		lv_obj_set_clickable(img, false);
+	}
+	lv_obj_t *label = lv_label_create(btn);
+	lv_label_set_text(label, text);
+	lv_obj_add_style(label, &theme_style_text, 0);
+	lv_obj_set_style_text_font(label, &font_ui_20, 0);
+	lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
+	return btn;
+}
+
+static void r1_round(lv_obj_t *btn, int size, bool accent) {
+	lv_obj_set_size(btn, size, size);
+	lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+	lv_obj_set_style_shadow_width(btn, 0, 0);
+	if (accent) {
+		lv_obj_add_style(btn, &theme_style_accent_bg, 0);
+	} else {
+		lv_obj_add_style(btn, &theme_style_elevated, 0);
+		lv_obj_add_style(btn, &theme_style_card_pressed, LV_STATE_PRESSED);
+	}
+}
+
+static void r1_restyle(gui_config_t *cfg) {
+	// The page heading where the artwork used to run to the top edge.
+	r1_header_title = lv_label_create(player_screen);
+	lv_label_set_text(r1_header_title, tr("player_now_playing"));
+	lv_obj_add_style(r1_header_title, &theme_style_text, 0);
+	lv_obj_set_style_text_font(r1_header_title, &font_ui_28, 0);
+	lv_obj_align(r1_header_title, LV_ALIGN_TOP_LEFT, 76, R1_HEADER_Y);
+
+	// The menu goes up into the header, opposite the chevron.
+	lv_obj_set_parent(more_btn_obj, player_screen);
+	lv_obj_set_ignore_layout(more_btn_obj, false);
+	lv_obj_align(more_btn_obj, LV_ALIGN_TOP_RIGHT, -cfg->padding, R1_HEADER_Y - 10);
+	lv_obj_set_style_image_recolor(more_btn_icon, theme()->text_primary, 0);
+
+	// Title and artist at the token sizes.
+	lv_obj_set_style_text_font(song_title_label, &font_ui_28, 0);
+	lv_obj_set_style_text_font(song_artist_label, &font_ui_22, 0);
+	lv_obj_set_style_text_font(elapsed_label, &font_ui_18, 0);
+	lv_obj_set_style_text_font(remaining_label, &font_ui_18, 0);
+	lv_obj_add_style(elapsed_label, &theme_style_text_dim, 0);
+	lv_obj_add_style(remaining_label, &theme_style_text_dim, 0);
+
+	// The transport: 96 / 104 / 96, the screensaver's geometry exactly.
+	lv_obj_set_style_translate_y(controls_row, 0, 0);
+	lv_obj_set_style_pad_column(controls_row, 28, 0);
+	r1_round(prev_btn_obj, UI_TRANSPORT_TARGET, false);
+	r1_round(next_btn_obj, UI_TRANSPORT_TARGET, false);
+	r1_round(play_btn, UI_PLAY_TARGET, true);
+	lv_image_set_src(prev_icon, &icon_transport_prev);
+	lv_image_set_src(next_icon, &icon_transport_next);
+
+	// Secondary controls get a row of their own, with words.
+	lv_obj_t *row = lv_obj_create(player_menu);
+	lv_obj_remove_style_all(row);
+	lv_obj_set_size(row, lv_pct(100), 56);
+	lv_obj_set_scrollable(row, false);
+	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_t *const corner[] = {repeat_btn_obj, speed_btn_obj};
+	for (size_t i = 0; i < sizeof(corner) / sizeof(corner[0]); i++) {
+		lv_obj_set_parent(corner[i], row);
+		lv_obj_set_ignore_layout(corner[i], false);
+		lv_obj_set_ext_click_area(corner[i], 0);
+	}
+	r1_lyrics_btn = r1_text_button(row, &icon_lyrics, tr("player_lyrics"), r1_lyrics_cb);
+	r1_queue_btn = r1_text_button(row, &icon_queue_small, tr("saver_queue"), r1_queue_cb);
+
+	lv_obj_set_style_pad_ver(player_menu, 8, 0);
+	lv_obj_set_style_pad_gap(player_menu, 10, 0);
+	lv_obj_set_style_bg_opa(player_menu, LV_OPA_TRANSP, 0);
+	set_over_cover(false);
+}
+
 void player_init(gui_config_t *cfg) {
 	// The artwork decodes on the shared worker; make sure it exists before
 	// the first track can be started. Safe to call more than once.
@@ -5110,8 +5246,10 @@ void player_init(gui_config_t *cfg) {
 	// square as wide as the screen, sitting flush at the top (this page hides
 	// the status bar), and the controls get whatever height is left. On a panel
 	// too short for that, the artwork gives up height rather than the controls.
-	int cover_size = (int)cfg->screen_width;
-	int menu_height = (int)cfg->screen_height - cover_size;
+	// R1 design: a header row, then a 352 px sleeve with margins, then the
+	// controls on the plain page.
+	int cover_size = R1_COVER_SIZE;
+	int menu_height = (int)cfg->screen_height - (R1_COVER_TOP + cover_size + R1_COVER_GAP);
 	if (menu_height < PLAYER_MENU_MIN_HEIGHT) {
 		menu_height = PLAYER_MENU_MIN_HEIGHT;
 		cover_size = (int)cfg->screen_height - menu_height;
@@ -5459,10 +5597,11 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_adv_hittest(cover_panel, true);
 	lv_obj_add_event_cb(cover_panel, cover_panel_hit_test_cb, LV_EVENT_HIT_TEST, NULL);
 	lv_obj_set_size(cover_panel, cover_size, cover_size);
-	lv_obj_align(cover_panel, LV_ALIGN_TOP_MID, 0, 0);
+	lv_obj_align(cover_panel, LV_ALIGN_TOP_MID, 0, R1_COVER_TOP);
 	lv_obj_set_style_bg_color(cover_panel, theme()->cover_bg, 0);
 	lv_obj_set_style_border_width(cover_panel, 0, 0);
-	lv_obj_set_style_radius(cover_panel, 0, 0);
+	lv_obj_set_style_radius(cover_panel, 12, 0);
+	lv_obj_set_style_clip_corner(cover_panel, true, 0);
 	lv_obj_set_style_pad_all(cover_panel, 0, 0);
 	lv_obj_set_scrollable(cover_panel, false);
 
@@ -5695,14 +5834,14 @@ void player_init(gui_config_t *cfg) {
 
 	// Whichever arrangement was left selected, now that every widget it moves
 	// exists.
-	int saved = (int)config_get_int("screen", "player_layout_alt", 0);
-	layout_choice = (saved == (int)PLAYER_LAYOUT_ALTERNATIVE)	? PLAYER_LAYOUT_ALTERNATIVE
-					: (saved == (int)PLAYER_LAYOUT_STUDIO)		? PLAYER_LAYOUT_STUDIO
-																: PLAYER_LAYOUT_STANDARD;
-	cover_accent = config_get_bool("screen", "cover_accent", false);
+	// One arrangement in the R1 design; the old screen/player_layout_alt and
+	// screen/cover_accent keys are ignored.
+	layout_choice = PLAYER_LAYOUT_STANDARD;
+	cover_accent = false;
 	layout_alt_now = false; // apply_layout() below puts the standard one up first
 	layout_studio_now = false;
 	apply_layout();
+	r1_restyle(cfg);
 
 	theme_register_refresh(player_refresh_theme);
 }
