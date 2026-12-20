@@ -1,0 +1,13 @@
+key 4
+wait 600
+shot st1.png
+tap 240 200
+wait 600
+shot st2.png
+key 4
+wait 400
+tap 240 380
+wait 600
+tap 240 230
+wait 700
+shot st3.png

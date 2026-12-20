@@ -440,6 +440,9 @@ int library_history_items(library_history_item_t **out);
 // One entry's file and title. False when it is not there.
 bool library_history_entry(long long id, char *path, size_t path_size, char *name, size_t name_size);
 
+// The artist an entry was shown with, when it had one.
+bool library_history_entry_artist(long long id, char *artist, size_t artist_size);
+
 // The id of the newest entry, 0 while there is none: it only grows, so it
 // changes whenever an entry is added.
 long long library_history_revision(void);

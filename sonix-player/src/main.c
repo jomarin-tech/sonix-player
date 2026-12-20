@@ -1,18 +1,23 @@
 #include "lvgl/lvgl.h"
 
 #include <dirent.h>
-#include <malloc.h>
 #include <poll.h>
 #include <sys/mman.h>
 #include <pthread.h>
-#include <linux/input.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef MACOS_BUILD
+#include <linux/input.h>
+#include <malloc.h>
 #include <ucontext.h>
+#else
+#include "platform/macos/smoke.h"
+#include "platform/macos/simulator.h"
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -165,6 +170,7 @@ static void sigint_handler(int sig) {
 	running = 0;
 }
 
+#ifndef MACOS_BUILD
 // ---------------------------------------------------------------------------
 // staying alive
 //
@@ -943,6 +949,8 @@ static void install_signal_guards(void) {
 	sigaction(SIGHUP, &term, NULL);
 }
 
+#endif // !MACOS_BUILD
+
 #ifdef HOST_BUILD
 #include <SDL2/SDL.h>
 
@@ -1110,8 +1118,13 @@ static const struct {
 	SDL_Keycode key;
 	int code;
 } HOST_BUTTONS[] = {
+#ifdef MACOS_BUILD
+	{SDLK_p, KEYMAP_BTN_COUNT}, {SDLK_u, KEYMAP_BTN_VOL_UP}, {SDLK_i, KEYMAP_BTN_VOL_DOWN},
+	{SDLK_b, KEYMAP_BTN_NEXT}, {SDLK_n, KEYMAP_BTN_PLAY}, {SDLK_m, KEYMAP_BTN_PREV},
+#else
 	{SDLK_p, KEY_POWER},		{SDLK_u, KEY_VOLUMEUP},		{SDLK_i, KEY_VOLUMEDOWN},
 	{SDLK_b, KEY_NEXTSONG},		{SDLK_n, KEY_PLAYPAUSE},	{SDLK_m, KEY_PREVIOUSSONG},
+#endif
 };
 
 static int host_key_watch(void *userdata, SDL_Event *event) {
@@ -1122,6 +1135,11 @@ static int host_key_watch(void *userdata, SDL_Event *event) {
 	if (event->key.repeat) {
 		return 1;
 	}
+#ifdef MACOS_BUILD
+	if (event->type == SDL_KEYDOWN && event->key.keysym.sym >= SDLK_1 && event->key.keysym.sym <= SDLK_5) {
+		gui_post(macos_shortcut, (void *)(intptr_t)event->key.keysym.sym);
+	}
+#endif
 	for (size_t i = 0; i < sizeof(HOST_BUTTONS) / sizeof(HOST_BUTTONS[0]); i++) {
 		if (HOST_BUTTONS[i].key == event->key.keysym.sym) {
 			input_host_button(HOST_BUTTONS[i].code, event->type == SDL_KEYDOWN);
@@ -1143,6 +1161,9 @@ static lv_display_t *init_host_display(void) {
 
 	// Non-resizeable, which also makes tiling window managers float it.
 	lv_sdl_window_set_resizeable(disp, false);
+#ifdef MACOS_BUILD
+	lv_sdl_window_set_title(disp, "Sonix Player • HiBy R1 (Mac simulator)");
+#endif
 
 	// Flushing the backbuffers once here avoids the initial viewport shift.
 	SDL_Renderer *renderer = (SDL_Renderer *)lv_sdl_window_get_renderer(disp);
@@ -1166,7 +1187,10 @@ static lv_display_t *init_host_display(void) {
 	}
 
 	SDL_AddEventWatch(host_key_watch, NULL);
-	fprintf(stderr, "input: keyboard buttons -- p power, u vol+, i vol-, b prev, n play/pause, m next\n");
+#ifdef MACOS_BUILD
+	fprintf(stderr, "input: 1 home, 2 music, 3 now playing, 4 settings, 5 screenshot\n");
+#endif
+	fprintf(stderr, "input: keyboard buttons -- p power, u vol+, i vol-, b next, n play/pause, m prev\n");
 
 	return disp;
 }
@@ -1184,6 +1208,9 @@ static void host_card_root(char *out, size_t size) {
 		return;
 	}
 
+#ifdef MACOS_BUILD
+	snprintf(out, size, "sdcard");
+#else
 	const char *home = getenv("HOME");
 	if (!home || !home[0]) {
 		home = ".";
@@ -1235,6 +1262,7 @@ static void host_card_root(char *out, size_t size) {
 	if (access(documents_italian, F_OK) == 0) {
 		snprintf(out, size, "%s", documents_italian);
 	}
+#endif
 }
 
 // The simulator draws through SDL, which owns its own texture: there is no
@@ -1841,6 +1869,10 @@ int main(int argc, char **argv) {
 		return webcgi_main();
 	}
 
+#ifdef MACOS_BUILD
+	setenv("SONIX_NO_SYSSERVER", "1", 1);
+	signal(SIGPIPE, SIG_IGN);
+#else
 	// On this device dying means rebooting (see above).
 	install_signal_guards();
 
@@ -1852,6 +1884,7 @@ int main(int argc, char **argv) {
 	// straight back to the kernel when it is freed.
 	mallopt(M_MMAP_THRESHOLD, 96 * 1024);
 	mallopt(M_TRIM_THRESHOLD, 128 * 1024);
+#endif
 	signal(SIGINT, sigint_handler);
 
 	logging_init();
@@ -2053,6 +2086,9 @@ int main(int argc, char **argv) {
 		.storage_cfg = &storage_cfg,
 	};
 
+#ifdef MACOS_BUILD
+	storage_cfg.mount_point = music_path;
+#endif
 	system_start_services(&system_cfg, post_gui_popup, NULL);
 
 #ifndef HOST_BUILD
@@ -2391,12 +2427,23 @@ int main(int argc, char **argv) {
 	// nothing wakes it while the queue is empty. With no descriptor (eventfd
 	// not opened) poll() on a negative fd is exactly a timed sleep, and the
 	// bridge timer polls fast in that case.
+#ifndef MACOS_BUILD
 	watchdog_start();
+#else
+	macos_prepare_library();
+	if (argc == 2 && strcmp(argv[1], "--smoke") == 0) macos_smoke_start();
+	if (argc == 3 && strcmp(argv[1], "--tour") == 0) macos_tour_start(argv[2]);
+#endif
 
 	printf("Entering main event loop...\n");
 	while (running) {
+#ifndef MACOS_BUILD
 		ui_heartbeat++;
+#endif
 		uint32_t time_till_next = lv_timer_handler();
+#ifdef MACOS_BUILD
+		if (!lv_display_get_default()) break;
+#endif
 		power_keep_animations_paused();
 		if (time_till_next > MAIN_LOOP_MAX_SLEEP_MS) {
 			time_till_next = MAIN_LOOP_MAX_SLEEP_MS; // also catches LV_NO_TIMER_READY

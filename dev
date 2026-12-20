@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Build and run the HiBy R1 Mac simulator from the repository root."""
+
+import argparse
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent / "sonix-player"
+MAKE = ["make", f"-j{min(os.cpu_count() or 2, 6)}"]
+
+
+def snapshot():
+    files = [Path("Makefile"), Path("lv_conf.h")]
+    for directory in ("src", "platform/macos", "make", "themes", "tools"):
+        for path in Path(directory).rglob("*"):
+            if path.suffix in {".c", ".h", ".cpp", ".hpp", ".mk", ".json", ".py"}:
+                files.append(path)
+    try:
+        return {path: path.stat().st_mtime_ns for path in files}
+    except FileNotFoundError:
+        return {}  # An editor swapped a file during the walk. Check again.
+
+
+def stop(app):
+    if app and app.poll() is None:
+        app.send_signal(signal.SIGINT)
+        app.wait()
+
+
+def watch():
+    previous = None
+    app = None
+    compiled = None
+    try:
+        while True:
+            current = snapshot()
+            if current and current != previous:
+                previous = current
+                sources = {p: stamp for p, stamp in current.items() if p.suffix != ".json"}
+                if sources != compiled:
+                    print("Building the R1 simulator…", flush=True)
+                    if subprocess.run([*MAKE, "macos"]).returncode == 0:
+                        compiled = sources
+                if sources == compiled:
+                    stop(app)
+                    app = subprocess.Popen([sys.executable, "tools/run_macos.py",
+                                            "build_macos/sonix_player_macos", "--demo"])
+                    print("Watching for edits. Close the window or press Ctrl+C to stop.", flush=True)
+                else:
+                    print("Build failed. Save an edit to retry.", flush=True)
+            if app and app.poll() is not None:
+                return app.returncode
+            time.sleep(0.8)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        stop(app)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", nargs="?", default="demo",
+                        choices=["demo", "watch", "stock", "rescan", "build", "test"])
+    args = parser.parse_args()
+    os.chdir(ROOT)
+    if args.mode == "watch":
+        return watch()
+    if args.mode == "rescan":
+        os.environ["SONIX_RESCAN"] = "1"
+    targets = {"stock": ["run-macos"], "build": ["macos"], "test": ["test-macos", "audit-macos"]}
+    os.execvp("make", MAKE + targets.get(args.mode, ["demo-macos"]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

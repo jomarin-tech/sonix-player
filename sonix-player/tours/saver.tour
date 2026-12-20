@@ -1,0 +1,15 @@
+key 2
+wait 500
+play
+wait 600
+key p
+wait 1200
+key p
+wait 1200
+shot saver1.png
+tap 368 624
+wait 900
+shot saver2_next.png
+tap 240 714
+wait 800
+shot saver3_queue.png

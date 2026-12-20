@@ -28,6 +28,11 @@ lv_obj_t *settingsrow_page(lv_obj_t *screen, gui_config_t *cfg, const char *titl
 // page with no corner buttons the whole width back.
 void settingsrow_title_corner_slots(lv_obj_t *title, gui_config_t *cfg, int buttons);
 
+// For a tab's root page (Library, Settings), which has no back button: the
+// heading starts at the page's content edge instead of leaving room for a
+// chevron that is never there. `buttons` as above.
+void settingsrow_title_as_root(lv_obj_t *title, gui_config_t *cfg, int buttons);
+
 // The heading a settingsrow_page() built, for a page whose title changes after
 // it is built (Language names itself in two languages and one of them moves).
 lv_obj_t *settingsrow_page_title(lv_obj_t *screen);

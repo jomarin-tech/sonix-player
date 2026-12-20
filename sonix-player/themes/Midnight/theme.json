@@ -1,0 +1,25 @@
+{
+  "dark": {
+    "screen_bg": "#0C1321",
+    "surface": "#1A263A",
+    "surface_pressed": "#304461",
+    "panel": "#101A2B",
+    "cover_bg": "#15213A",
+    "text_primary": "#F8F5EB",
+    "text_secondary": "#B1C0D4"
+  },
+  "light": {
+    "screen_bg": "#E9E5DB",
+    "surface": "#FFFCF5",
+    "surface_pressed": "#E2DACA",
+    "panel": "#FFFCF5",
+    "cover_bg": "#D9D5CB",
+    "text_primary": "#182439",
+    "text_secondary": "#526179"
+  },
+  "accent": "#D8A756",
+  "tile_radius": 24,
+  "grid_gap": 12,
+  "home_player": true,
+  "player_layout": 2
+}

@@ -1,0 +1,21 @@
+shot home.png
+key 2
+wait 600
+shot music.png
+key 3
+wait 700
+shot player.png
+key 1
+wait 600
+key 4
+wait 600
+shot settings.png
+key 1
+wait 500
+play
+wait 500
+key p
+wait 1500
+key p
+wait 1200
+shot saver.png

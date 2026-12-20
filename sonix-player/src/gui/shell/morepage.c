@@ -6,7 +6,10 @@
 #include "src/gui/audio/metronomepage.h"
 #include "src/gui/ebook/ebookpage.h"
 #include "src/gui/flappybird/flappybird.h"
+#include "src/gui/library/audiobooks.h"
 #include "src/gui/library/filespage.h"
+#include "src/gui/streaming/streaming.h"
+#include "src/gui/wireless/wireless.h"
 #include "src/gui/gearboy/gearboypage.h"
 #include "src/gui/shell/gridpage.h"
 #include "src/gui/shell/icons.h"
@@ -15,7 +18,12 @@
 lv_obj_t *morepage_screen;
 
 void morepage_init(gui_config_t *cfg) {
+	// Home's More: online listening and spoken audio first -- they were tiles
+	// on the old home page -- then the device's extras and tools.
 	const grid_entry_t entries[] = {
+		{"streaming", &icon_menu_streaming, &streaming_screen, NULL},
+		{"audiobooks", &icon_menu_audiobooks, &audiobooks_screen, NULL},
+		{"wireless", &icon_menu_wireless, &wireless_screen, NULL},
 		{"dac", &icon_menu_dac, &dacpage_screen, NULL},
 #if GB_CORE
 		// The Game Boy emulator. Present only when the binary was built with
@@ -39,7 +47,8 @@ void morepage_init(gui_config_t *cfg) {
 	// here is exactly the size of a tile there. The grid is laid out as full
 	// even with fewer entries, so the only tile sits where it would with six --
 	// top left -- instead of floating in the middle of a page of its own.
-	gridpage_build(morepage_screen, cfg, entries, (int)(sizeof(entries) / sizeof(entries[0])), 2, 3, true);
+	lv_obj_t *grid = gridpage_build(morepage_screen, cfg, entries, (int)(sizeof(entries) / sizeof(entries[0])), 2, 3, true);
+	gridpage_set_scrolling(grid);
 
 	settingsrow_title(morepage_screen, cfg, "more");
 }

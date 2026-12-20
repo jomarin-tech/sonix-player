@@ -7,6 +7,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "src/gui/shell/dock.h"
 #include "src/gui/shell/gui.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/icons.h"
@@ -21,6 +22,7 @@
 #include "src/gui/shell/toast.h"
 #include "src/system/core/lang.h"
 #include "src/system/library/library.h"
+#include "src/system/library/folderplaylists.h"
 #include "src/system/library/playlists.h"
 #include "src/system/core/utils.h"
 #include "src/system/streaming/qobuzcache.h"
@@ -427,8 +429,34 @@ static void menu_btn_cb(lv_event_t *e) {
 // the index can shift, and the track would land in a different playlist from
 // the one on screen. A uuid attached to the row cannot slide.
 // Returns the subtitle label, for a caller that has to correct it later.
+// --- folder playlists ------------------------------------------------------
+//
+// The folders inside the card's playlist folder (folderplaylists.h), listed
+// after the player's own playlists. Read-only here: the folder is the
+// playlist, so it is changed on a computer, and its tracks open as a list of
+// paths the way any other playlist's do -- tap one to play the folder from it.
+
+static void folder_row_clicked_cb(lv_event_t *e) {
+	if (player_sheet_drag_active() || switcher_back_drag_active()) {
+		return;
+	}
+	const char *path = lv_event_get_user_data(e);
+	char **paths = NULL, **titles = NULL, **artists = NULL;
+	int n = folderplaylists_load(path, &paths, &titles, &artists);
+	if (n <= 0) {
+		gui_notify_popup("playlist_empty_playlist");
+		return;
+	}
+	const char *slash = strrchr(path, '/');
+	medialist_open_paths(slash ? slash + 1 : path, (const char *const *)paths, (const char *const *)titles,
+						 (const char *const *)artists, n, NULL);
+	folderplaylists_free(paths, n);
+	folderplaylists_free(titles, n);
+	folderplaylists_free(artists, n);
+}
+
 static lv_obj_t *add_row(const char *name, const char *subtitle, const lv_image_dsc_t *glyph, long qobuz_id,
-						 const char *tidal_uuid) {
+						 const char *tidal_uuid, const char *folder_path) {
 	char *owned = strdup(name);
 	if (!owned) {
 		return NULL;
@@ -448,7 +476,17 @@ static lv_obj_t *add_row(const char *name, const char *subtitle, const lv_image_
 	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_event_bubble(row, true); // the player sheet drags from here too
 	char *uuid = NULL;
-	if (qobuz_id > 0) {
+	char *folder = NULL;
+	if (folder_path && folder_path[0]) {
+		folder = strdup(folder_path);
+		if (!folder) {
+			lv_obj_delete(row);
+			free(owned);
+			return NULL;
+		}
+		lv_obj_add_event_cb(row, folder_row_clicked_cb, LV_EVENT_CLICKED, folder);
+		lv_obj_add_event_cb(row, row_delete_cb, LV_EVENT_DELETE, folder);
+	} else if (qobuz_id > 0) {
 		// An account playlist has no file to delete, so it carries no menu:
 		// tapping it is the only action.
 		lv_obj_add_event_cb(row, qobuz_row_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)qobuz_id);
@@ -499,8 +537,8 @@ static lv_obj_t *add_row(const char *name, const char *subtitle, const lv_image_
 		lv_obj_set_style_text_font(sub, &font_ui_16, 0);
 	}
 
-	if (qobuz_id > 0 || uuid) {
-		return sub; // no ellipsis: account playlists cannot be deleted from here
+	if (qobuz_id > 0 || uuid || folder) {
+		return sub; // no ellipsis: account and folder playlists are not changed from here
 	}
 
 	// The ellipsis on the right edge, as on every track row.
@@ -597,7 +635,7 @@ static bool collect_row_cb(const char *name, void *user) {
 	char subtitle[48];
 	int tracks = playlists_count_tracks(name);
 	snprintf(subtitle, sizeof(subtitle), tr(tracks == 1 ? "playlist_track_2" : "playlist_tracks"), tracks);
-	add_row(name, subtitle, &icon_list_music, 0, NULL);
+	add_row(name, subtitle, &icon_list_music, 0, NULL, NULL);
 
 	(*count)++;
 	return true;
@@ -1211,6 +1249,30 @@ static void new_playlist_cb(lv_event_t *e) {
 // page checks, on the way in, whether anything it drew has moved since.
 static unsigned rows_revision;
 
+#define FOLDER_PLAYLISTS_MAX 64
+
+// The folder playlists under a heading of their own, so it is clear which
+// lists live on the card as folders. Returns how many rows were added.
+static int add_folder_rows(void) {
+	folderplaylist_t *found = malloc(FOLDER_PLAYLISTS_MAX * sizeof(*found));
+	if (!found) {
+		return 0;
+	}
+	int n = folderplaylists_list(found, FOLDER_PLAYLISTS_MAX);
+	if (n > 0) {
+		lv_obj_t *heading = settingsrow_heading(list, "playlist_folders_heading");
+		lv_obj_set_style_margin_top(heading, 8, 0);
+	}
+	for (int i = 0; i < n; i++) {
+		char subtitle[64];
+		snprintf(subtitle, sizeof(subtitle), tr(found[i].tracks == 1 ? "playlist_track_2" : "playlist_tracks"),
+				 found[i].tracks);
+		add_row(found[i].name, subtitle, &icon_folder, 0, NULL, found[i].path);
+	}
+	free(found);
+	return n;
+}
+
 static void rebuild_rows(void) {
 	rows_revision = library_revision(LIBRARY_LIST_PLAYLIST);
 	lv_obj_clean(list);
@@ -1251,7 +1313,7 @@ static void rebuild_rows(void) {
 			char subtitle[48];
 			snprintf(subtitle, sizeof(subtitle), tr(got[i].track_count == 1 ? "playlist_track_2" : "playlist_tracks"),
 					 got[i].track_count);
-			add_row(got[i].name, subtitle, &icon_list_music, got[i].id, NULL);
+			add_row(got[i].name, subtitle, &icon_list_music, got[i].id, NULL, NULL);
 			count++;
 		}
 		// Nothing has arrived yet: ask for it, and the callback calls this
@@ -1266,7 +1328,7 @@ static void rebuild_rows(void) {
 			char subtitle[48];
 			snprintf(subtitle, sizeof(subtitle), tr(got[i].track_count == 1 ? "playlist_track_2" : "playlist_tracks"),
 					 got[i].track_count);
-			add_row(got[i].name, subtitle, &icon_list_music, 0, got[i].id);
+			add_row(got[i].name, subtitle, &icon_list_music, 0, got[i].id, NULL);
 			count++;
 		}
 		if (!tidalsync_playlists_known()) {
@@ -1274,6 +1336,7 @@ static void rebuild_rows(void) {
 		}
 	} else {
 		playlists_for_each(collect_row_cb, &count);
+		count += add_folder_rows();
 	}
 
 	if (count == 0) {
@@ -1375,7 +1438,7 @@ void playlistpage_init(gui_config_t *cfg) {
 	lv_obj_set_style_border_width(list, 0, 0);
 	lv_obj_set_style_radius(list, 0, 0);
 	lv_obj_set_style_pad_hor(list, cfg->padding, 0);
-	lv_obj_set_style_pad_bottom(list, 12, 0);
+	dock_reserve(list); // the last row scrolls clear of the dock
 	lv_obj_set_style_pad_gap(list, ROW_GAP, 0);
 	lv_obj_set_scroll_dir(list, LV_DIR_VER);
 	lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);

@@ -17,6 +17,8 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/topbar.h"
+#include "src/gui/shell/dock.h"
+#include "src/gui/settings/settings.h"
 #include "src/gui/nowplaying/trackmenu.h"
 
 // Diameter of the round back button. Small enough to stay out of the way of
@@ -487,7 +489,8 @@ static lv_obj_t *chevron_hidden_on;
 // back to, the scan pages exit through their own buttons, and a page showing
 // a dialog with a close button already has its way out.
 static bool page_has_no_chevron(lv_obj_t *screen) {
-	return screen == main_menu_screen || screen == libraryscan_screen || screen == audiobookscan_screen ||
+	return screen == main_menu_screen || screen == music_screen || screen == settings_screen ||
+		   screen == libraryscan_screen || screen == audiobookscan_screen ||
 		   (screen && screen == chevron_hidden_on);
 }
 
@@ -528,6 +531,7 @@ static void load_screen(lv_obj_t *target_screen) {
 	theme_notify_screen_shown(target_screen);
 
 	lv_screen_load(target_screen);
+	dock_sync();
 }
 
 // Pages that have something to say before they will let go of the chevron.

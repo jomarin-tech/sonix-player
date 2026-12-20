@@ -1,0 +1,16 @@
+wait 600
+shot h1.png
+key 2
+wait 300
+play
+wait 500
+key b
+wait 500
+key b
+wait 500
+key 1
+wait 800
+shot h2.png
+pause
+wait 500
+shot h3.png

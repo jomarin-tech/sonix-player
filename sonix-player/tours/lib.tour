@@ -1,0 +1,6 @@
+key 2
+wait 600
+shot m1.png
+key 4
+wait 600
+shot s1.png

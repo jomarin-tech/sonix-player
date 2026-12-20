@@ -14,6 +14,7 @@
 #include "src/gui/shell/theme.h"
 #include "src/system/device/clock.h"
 #include "src/system/playback/device_state.h"
+#include "src/system/core/config.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/power.h"
 #include "src/system/device/system.h"
@@ -102,6 +103,10 @@ static void do_power_off(void) {
 }
 
 static void do_reboot(void) {
+#ifdef MACOS_BUILD
+	config_save();
+	exit(0);
+#else
 	printf("power: rebooting\n");
 	device_state_remember_flush();
 	clock_shutdown();
@@ -126,6 +131,7 @@ static void do_reboot(void) {
 	sleep(8);
 	reboot(RB_AUTOBOOT);
 	execl("/bin/sh", "sh", "-c", "reboot", (char *)NULL);
+#endif
 }
 
 static void cancel_cb(lv_event_t *e) {

@@ -33,6 +33,13 @@
 #define PENDING_MAX 256
 #define FIELD_MAX 256
 
+// Darwin condition variables use the default realtime clock.
+#ifdef MACOS_BUILD
+#define WAIT_CLOCK CLOCK_REALTIME
+#else
+#define WAIT_CLOCK CLOCK_MONOTONIC
+#endif
+
 // 2020-01-01 UTC. A clock before it has not been set since the last power-off.
 #define CLOCK_VALID_AFTER 1577836800LL
 
@@ -1193,7 +1200,7 @@ static void *worker_main(void *arg) {
 		} else if (auth_pending) {
 			// Wake at the deadline so the attempt is published as expired.
 			struct timespec ts;
-			clock_gettime(CLOCK_MONOTONIC, &ts);
+			clock_gettime(WAIT_CLOCK, &ts);
 			int left = (int)(token_deadline - boot_seconds());
 			if (left < 1) left = 1;
 			if (left > WAIT_POLL_SECS) left = WAIT_POLL_SECS;
@@ -1201,7 +1208,7 @@ static void *worker_main(void *arg) {
 			pthread_cond_timedwait(&wake, &lock, &ts);
 		} else if (waiting) {
 			struct timespec ts;
-			clock_gettime(CLOCK_MONOTONIC, &ts);
+			clock_gettime(WAIT_CLOCK, &ts);
 			ts.tv_sec += WAIT_POLL_SECS;
 			pthread_cond_timedwait(&wake, &lock, &ts);
 		} else {
@@ -1226,7 +1233,9 @@ void lastfm_init(void) {
 
 	pthread_condattr_t attr;
 	pthread_condattr_init(&attr);
-	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+#ifndef MACOS_BUILD
+	pthread_condattr_setclock(&attr, WAIT_CLOCK);
+#endif
 	pthread_cond_init(&wake, &attr);
 	pthread_condattr_destroy(&attr);
 

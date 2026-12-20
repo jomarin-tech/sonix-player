@@ -131,7 +131,8 @@ void input_set_volume_step(int percent);
 
 #ifdef HOST_BUILD
 // Feeds one key press or release to the button thread, as if it had come off
-// an evdev node. `code` is a KEY_* from linux/input.h.
+// an evdev node. Linux uses KEY_* codes. macOS uses a keymap_button_t
+// and reserves KEYMAP_BTN_COUNT for the power key.
 void input_host_button(int code, bool down);
 #endif
 

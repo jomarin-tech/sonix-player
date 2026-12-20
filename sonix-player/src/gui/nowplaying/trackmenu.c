@@ -1102,6 +1102,41 @@ static void queue_row_long_cb(lv_event_t *e) {
 	queue_drag_start(row, button, point);
 }
 
+// What the last removal took out, for the Undo on its bar.
+static char **queue_undo_paths;
+static int *queue_undo_slots;
+static int queue_undo_count;
+
+static void queue_undo_forget(void) {
+	for (int i = 0; queue_undo_paths && i < queue_undo_count; i++) {
+		free(queue_undo_paths[i]);
+	}
+	free(queue_undo_paths);
+	free(queue_undo_slots);
+	queue_undo_paths = NULL;
+	queue_undo_slots = NULL;
+	queue_undo_count = 0;
+}
+
+// Back in ascending order of the slots they had: each lands where it was,
+// because everything before it is already back. playlist_insert_at() keeps
+// playback on the track it is on.
+static void queue_undo_cb(void *user) {
+	(void)user;
+	for (int i = 0; i < queue_undo_count; i++) {
+		playlist_insert_at(queue_undo_paths[i], queue_undo_slots[i]);
+	}
+	queue_undo_forget();
+	device_state_queue_changed();
+	if (lv_screen_active() == queue_screen) {
+		int scroll = lv_obj_get_scroll_y(queue_list);
+		queue_layout();
+		queue_scroll_to(scroll, LV_ANIM_OFF);
+		queue_window_update();
+		queue_mode_show();
+	}
+}
+
 static void queue_remove_cb(lv_event_t *e) {
 	(void)e;
 	if (queue_mode != QUEUE_SELECT || queue_chosen_count == 0) {
@@ -1115,15 +1150,39 @@ static void queue_remove_cb(lv_event_t *e) {
 		}
 	}
 	queue_mode_set(QUEUE_IDLE);
+	// What goes is noted first, path and slot, so Undo can put it back where
+	// it was. The one playing never goes (playlist_remove), so it is skipped
+	// here as well.
+	queue_undo_forget();
+	if (indices) {
+		queue_undo_paths = calloc((size_t)n, sizeof(*queue_undo_paths));
+		queue_undo_slots = malloc((size_t)n * sizeof(*queue_undo_slots));
+	}
+	int current = playlist_current_index();
+	for (int i = 0; queue_undo_paths && queue_undo_slots && i < n; i++) {
+		char path[1024];
+		if (indices[i] != current && playlist_path_at(indices[i], path, sizeof(path))) {
+			queue_undo_paths[queue_undo_count] = strdup(path);
+			queue_undo_slots[queue_undo_count] = indices[i];
+			if (queue_undo_paths[queue_undo_count]) {
+				queue_undo_count++;
+			}
+		}
+	}
 	bool removed = indices && playlist_remove(indices, n);
 	free(indices);
 	if (!removed) {
+		queue_undo_forget();
 		return;
 	}
 	// Written down now, as an addition is: the mirror on disk is otherwise
 	// refreshed only when a track is loaded.
 	device_state_queue_changed();
-	toast_success("queue_tracks_removed");
+	if (queue_undo_count > 0) {
+		toast_undo("queue_tracks_removed", queue_undo_cb, NULL);
+	} else {
+		toast_success("queue_tracks_removed");
+	}
 	// Only what is to play can go, so the page stays where it is.
 	int scroll = lv_obj_get_scroll_y(queue_list);
 	queue_layout();

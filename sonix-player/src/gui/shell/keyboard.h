@@ -30,6 +30,9 @@ lv_obj_t *keyboard_obj(keyboard_t *kb);
 void keyboard_set_visible(keyboard_t *kb, bool visible);
 bool keyboard_is_visible(keyboard_t *kb);
 
+// Whether any keyboard built on `screen` is up. The dock steps aside for it.
+bool keyboard_visible_on(lv_obj_t *screen);
+
 // Points the keys at another textarea.
 void keyboard_set_field(keyboard_t *kb, lv_obj_t *field);
 

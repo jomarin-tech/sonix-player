@@ -198,7 +198,9 @@ void albumart_free(albumart_t *art) {
 		munmap(art->map, art->map_len);
 		// Read once, for one decode: the pages go back now rather than
 		// pushing out what the player and the audio decoder still use.
+#ifdef POSIX_FADV_DONTNEED
 		posix_fadvise(art->map_fd, (off_t)art->map_at, (off_t)art->map_len, POSIX_FADV_DONTNEED);
+#endif
 		close(art->map_fd);
 	} else {
 		free(art->data);
@@ -237,7 +239,9 @@ static bool take_file_range(albumart_t *out, const char *path, long long offset,
 			close(fd);
 			return false;
 		}
+#ifdef POSIX_FADV_SEQUENTIAL
 		posix_fadvise(fd, (off_t)at, (off_t)len, POSIX_FADV_SEQUENTIAL);
+#endif
 		albumart_free(out);
 		out->data = data;
 		out->size = size;

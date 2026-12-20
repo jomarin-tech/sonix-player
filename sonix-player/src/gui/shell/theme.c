@@ -1,4 +1,5 @@
 #include "theme.h"
+#include "custom_theme.h"
 
 #include "src/system/device/bootlogo.h"
 #include "src/system/core/config.h"
@@ -17,38 +18,50 @@ lv_style_t theme_style_switch;		   // switch track, off state
 lv_style_t theme_style_switch_checked; // switch indicator, on state
 lv_style_t theme_style_accent_bg;	   // anything that must follow the accent
 lv_style_t theme_style_slider_track;   // a slider's unfilled part
+lv_style_t theme_style_on_accent;
+lv_style_t theme_style_elevated;
+lv_style_t theme_style_divider;
+lv_style_t theme_style_text_quiet;
 
-// GNOME Adwaita (libadwaita) colours, dark variant: window #242424, cards
-// #303030 (white at 8%% over the window), accent blue #3584e4. Secondary text
-// is white at 55%%, flattened against the card colour.
+// Sonix R1 design tokens, dark variant: a charcoal canvas, raised surfaces a
+// step lighter, warm off-white text and a lime accent. Text and transport
+// colours never come from artwork.
 static theme_palette_t palette_dark = {
-	.screen_bg = LV_COLOR_MAKE(36, 36, 36),
-	.surface = LV_COLOR_MAKE(48, 48, 48),
-	.surface_pressed = LV_COLOR_MAKE(64, 64, 64),
-	.panel = LV_COLOR_MAKE(30, 30, 30),
-	.cover_bg = LV_COLOR_MAKE(30, 30, 30),
-	.text_primary = LV_COLOR_MAKE(255, 255, 255),
-	.text_secondary = LV_COLOR_MAKE(160, 160, 160),
-	.accent = LV_COLOR_MAKE(53, 132, 228),
+	.screen_bg = LV_COLOR_MAKE(0x10, 0x11, 0x13),
+	.surface = LV_COLOR_MAKE(0x1B, 0x1D, 0x21),
+	.surface_pressed = LV_COLOR_MAKE(0x2E, 0x31, 0x38),
+	.panel = LV_COLOR_MAKE(0x10, 0x11, 0x13),
+	.cover_bg = LV_COLOR_MAKE(0x27, 0x2A, 0x30),
+	.text_primary = LV_COLOR_MAKE(0xF5, 0xF2, 0xED),
+	.text_secondary = LV_COLOR_MAKE(0xAD, 0xB0, 0xB8),
+	.accent = LV_COLOR_MAKE(0xD9, 0xE8, 0x8F),
+	.on_accent = LV_COLOR_MAKE(0x10, 0x11, 0x13),
+	.elevated = LV_COLOR_MAKE(0x27, 0x2A, 0x30),
+	.divider = LV_COLOR_MAKE(0x35, 0x38, 0x3E),
+	.quiet = LV_COLOR_MAKE(0x83, 0x89, 0x92),
 	.dark = true,
 };
 
-// Adwaita light: window #fafafa, cards white, pressed = black at 8%%, text
-// black at 80%%. The accent is the same #3584e4 in both variants.
+// Light variant: warm paper, white surfaces, ink text, dark olive accent.
 static theme_palette_t palette_light = {
-	// The window is pushed further from white than stock Adwaita's #fafafa:
-	// on this panel white cards on a #fafafa window are indistinguishable, so
-	// the window is a light grey and the pressed state a step deeper.
-	.screen_bg = LV_COLOR_MAKE(236, 237, 240),
-	.surface = LV_COLOR_MAKE(255, 255, 255),
-	.surface_pressed = LV_COLOR_MAKE(221, 223, 228),
-	.panel = LV_COLOR_MAKE(255, 255, 255),
-	.cover_bg = LV_COLOR_MAKE(224, 226, 230),
-	.text_primary = LV_COLOR_MAKE(50, 50, 50),
-	.text_secondary = LV_COLOR_MAKE(115, 115, 115),
-	.accent = LV_COLOR_MAKE(53, 132, 228),
+	.screen_bg = LV_COLOR_MAKE(0xF1, 0xF0, 0xE9),
+	.surface = LV_COLOR_MAKE(0xFF, 0xFF, 0xFF),
+	.surface_pressed = LV_COLOR_MAKE(0xE2, 0xE1, 0xD8),
+	.panel = LV_COLOR_MAKE(0xF1, 0xF0, 0xE9),
+	.cover_bg = LV_COLOR_MAKE(0xE2, 0xE1, 0xD8),
+	.text_primary = LV_COLOR_MAKE(0x1C, 0x24, 0x24),
+	.text_secondary = LV_COLOR_MAKE(0x5F, 0x6C, 0x69),
+	.accent = LV_COLOR_MAKE(0x43, 0x53, 0x29),
+	.on_accent = LV_COLOR_MAKE(0xFF, 0xFF, 0xFF),
+	.elevated = LV_COLOR_MAKE(0xFF, 0xFF, 0xFF),
+	.divider = LV_COLOR_MAKE(0xD9, 0xD8, 0xCF),
+	.quiet = LV_COLOR_MAKE(0x7A, 0x84, 0x82),
 	.dark = false,
 };
+
+// Slot 0's accent per palette: lime reads on charcoal but vanishes on paper.
+#define SONIX_ACCENT_DARK lv_color_hex(0xD9E88F)
+#define SONIX_ACCENT_LIGHT lv_color_hex(0x435329)
 
 // Whether the dark preset is the chosen one, kept apart from `active` because
 // with the dynamic tint on `active` points at a derived copy rather than at
@@ -68,8 +81,8 @@ static theme_palette_t *active = &palette_dark;
 
 // The accent presets, Adwaita's named accents, ordered as requested: blue
 // (the default), then warm to cool -- orange, yellow, green, purple, pink.
-static const lv_color_t ACCENT_COLORS[THEME_ACCENT_COUNT] = {
-	LV_COLOR_MAKE(53, 132, 228), // blue (#3584e4, the default)
+static lv_color_t ACCENT_COLORS[THEME_ACCENT_COUNT] = {
+	LV_COLOR_MAKE(0xD9, 0xE8, 0x8F), // Sonix lime (the default; olive on light)
 	LV_COLOR_MAKE(255, 120, 0),  // orange (#ff7800)
 	LV_COLOR_MAKE(229, 165, 10), // yellow (#e5a50a)
 	LV_COLOR_MAKE(46, 194, 126), // green (#2ec27e)
@@ -86,6 +99,27 @@ lv_color_t theme_accent_preset(int index) {
 }
 
 int theme_get_accent(void) { return accent_index; }
+
+// Black or white, whichever reads on `c`.
+static lv_color_t ink_for(lv_color_t c) {
+	uint32_t luma = (uint32_t)c.red * 299 + (uint32_t)c.green * 587 + (uint32_t)c.blue * 114;
+	return luma > 140000 ? lv_color_make(0x10, 0x11, 0x13) : lv_color_white();
+}
+
+// Gives both palettes the accent for `index`. Slot 0 differs per palette.
+static void set_palette_accents(int index) {
+	if (index == 0) {
+		palette_dark.accent = ACCENT_COLORS[0];
+		// A theme file may override slot 0; only the built-in lime swaps to olive.
+		palette_light.accent = lv_color_eq(ACCENT_COLORS[0], SONIX_ACCENT_DARK) ? SONIX_ACCENT_LIGHT
+																			   : ACCENT_COLORS[0];
+	} else {
+		palette_dark.accent = ACCENT_COLORS[index];
+		palette_light.accent = ACCENT_COLORS[index];
+	}
+	palette_dark.on_accent = ink_for(palette_dark.accent);
+	palette_light.on_accent = ink_for(palette_light.accent);
+}
 
 // Callers asking to be called back after a theme or accent change. The list
 // grows on demand and has no fixed limit: a dropped registration shows up only
@@ -160,6 +194,8 @@ static void rebuild_active(void) {
 	tinted.surface_pressed = tint_with(base->surface_pressed, base->accent, strength);
 	tinted.panel = tint_with(base->panel, base->accent, strength);
 	tinted.cover_bg = tint_with(base->cover_bg, base->accent, strength);
+	tinted.elevated = tint_with(base->elevated, base->accent, strength);
+	tinted.divider = tint_with(base->divider, base->accent, strength);
 	// Text keeps the plain colours: the monochrome icons are recoloured with
 	// text_primary, and they are meant to come through the tint untouched.
 	active = &tinted;
@@ -186,9 +222,18 @@ static void apply_palette(void) {
 
 	lv_style_set_bg_color(&theme_style_accent_bg, active->accent);
 	lv_style_set_bg_color(&theme_style_slider_track, active->text_secondary);
+
+	lv_style_set_text_color(&theme_style_on_accent, active->on_accent);
+	lv_style_set_image_recolor(&theme_style_on_accent, active->on_accent);
+	lv_style_set_bg_color(&theme_style_elevated, active->elevated);
+	lv_style_set_text_color(&theme_style_elevated, active->text_primary);
+	lv_style_set_bg_color(&theme_style_divider, active->divider);
+	lv_style_set_border_color(&theme_style_divider, active->divider);
+	lv_style_set_text_color(&theme_style_text_quiet, active->quiet);
 }
 
 void theme_init(void) {
+	custom_theme_load(&palette_dark, &palette_light, &ACCENT_COLORS[0]);
 	lv_style_init(&theme_style_screen);
 	lv_style_set_bg_opa(&theme_style_screen, LV_OPA_COVER);
 
@@ -221,6 +266,13 @@ void theme_init(void) {
 	lv_style_init(&theme_style_slider_track);
 	lv_style_set_bg_opa(&theme_style_slider_track, LV_OPA_40);
 	lv_style_set_radius(&theme_style_slider_track, LV_RADIUS_CIRCLE);
+	lv_style_init(&theme_style_on_accent);
+	lv_style_set_image_recolor_opa(&theme_style_on_accent, LV_OPA_COVER);
+	lv_style_init(&theme_style_elevated);
+	lv_style_set_bg_opa(&theme_style_elevated, LV_OPA_COVER);
+	lv_style_init(&theme_style_divider);
+	lv_style_set_bg_opa(&theme_style_divider, LV_OPA_COVER);
+	lv_style_init(&theme_style_text_quiet);
 
 	// Whatever was chosen last time. Dark is the default for a first boot.
 	dark_selected = config_get_bool("ui", "dark_theme", true);
@@ -230,8 +282,7 @@ void theme_init(void) {
 	if (accent_index < 0 || accent_index >= THEME_ACCENT_COUNT) {
 		accent_index = 0;
 	}
-	palette_dark.accent = ACCENT_COLORS[accent_index];
-	palette_light.accent = ACCENT_COLORS[accent_index];
+	set_palette_accents(accent_index);
 
 	dynamic_tint = config_get_bool("ui", "dynamic_tint", false);
 
@@ -393,8 +444,7 @@ void theme_set_accent(int index) {
 		index = 0;
 	}
 	accent_index = index;
-	palette_dark.accent = ACCENT_COLORS[index];
-	palette_light.accent = ACCENT_COLORS[index];
+	set_palette_accents(index);
 	rebuild_active(); // the tint is drawn from the accent, so it moves with it
 	apply_palette();
 

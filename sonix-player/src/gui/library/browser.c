@@ -6,7 +6,6 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <malloc.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -18,6 +17,7 @@
 #include "src/gui/nowplaying/cover.h"
 #include "src/gui/nowplaying/coverloader.h"
 #include "src/gui/fonts/fonts.h"
+#include "src/gui/shell/dock.h"
 #include "src/gui/shell/gui.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/settings/musicsettings.h"
@@ -1290,7 +1290,7 @@ static void read_directory(const char *path, uint32_t seq) {
 	// kernel here rather than sitting in the arena as a high-water mark -- and
 	// off the UI thread, where walking the heap would be one more pause.
 	if (ok) {
-		malloc_trim(0);
+		heap_trim();
 	}
 
 	pthread_mutex_lock(&reader_lock);
@@ -1668,6 +1668,7 @@ void browser_init(gui_config_t *cfg) {
 	lv_obj_set_style_radius(file_list, 0, 0);
 	lv_obj_set_style_pad_hor(file_list, cfg->padding, 0);
 	lv_obj_set_style_pad_ver(file_list, 0, 0);
+	dock_reserve(file_list); // the last row scrolls clear of the dock
 	lv_obj_set_flex_grow(file_list, 1);
 	lv_obj_set_scroll_dir(file_list, LV_DIR_VER);
 	lv_obj_add_event_cb(file_list, list_scroll_cb, LV_EVENT_SCROLL, NULL);

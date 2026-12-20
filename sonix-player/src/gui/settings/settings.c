@@ -6,7 +6,19 @@
 #include "lvgl/lvgl.h"
 
 #include "src/gui/settings/appearance.h"
+#include "src/gui/audio/dacpage.h"
+#include "src/gui/library/audiobooks.h"
+#include "src/gui/settings/musicsettings.h"
+#include "src/gui/shell/components.h"
+#include "src/gui/shell/icons.h"
+#include "src/gui/wireless/airplay.h"
+#include "src/gui/bluetooth/btsettings.h"
+#include "src/gui/wireless/dlna.h"
+#include "src/gui/wireless/sonixlink.h"
+#include "src/gui/wireless/wifisettings.h"
+#include "src/gui/wireless/wifitransfer.h"
 #include "src/gui/settings/ccsettings.h"
+#include "src/gui/shell/dock.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/settings/devoptions.h"
 #include "src/gui/settings/language.h"
@@ -31,9 +43,9 @@
 
 lv_obj_t *settings_screen;
 
-static void clock_clicked_cb(lv_event_t *e) {
-	(void)e;
-	timeset_show();
+static void touch_lock_toggle_cb(lv_event_t *e) {
+	lv_obj_t *sw = lv_event_get_target(e);
+	screensaver_set_touch_lock(lv_obj_has_state(sw, LV_STATE_CHECKED));
 }
 
 // In-line remote keys on the headphone cable: play/pause and the two skips.
@@ -322,6 +334,14 @@ static void build_screen_page(gui_config_t *cfg) {
 		settingsrow_pill(screensaver_pills, "screensaver_source_images", SCREENSAVER_SOURCE_IMAGES, screensaver_source_cb);
 	screensaver_refresh();
 
+	// Touch lock on the screensaver: the buttons there ignore taps until a
+	// deliberate swipe up, for a player carried in a pocket with the screen on.
+	lv_obj_t *lock_switch = NULL;
+	settingsrow_toggle(container, "saver_touch_lock", &lock_switch, touch_lock_toggle_cb);
+	if (screensaver_touch_lock()) {
+		lv_obj_add_state(lock_switch, LV_STATE_CHECKED);
+	}
+
 	// Upside down, for holding the player the other way up.
 	settingsrow_toggle(container, "settings_rotate_screen", &rotate_switch, rotate_toggle_cb);
 	if (config_get_int("screen", "rotate_180", 0)) {
@@ -536,31 +556,194 @@ static void build_screenshot_card(lv_obj_t *container) {
 	}
 }
 
+// --- The R1 index ---------------------------------------------------------------
+//
+// Six groups, each with a line saying what is in it, instead of a list of
+// pages. Every page that was reachable before still is: a group page lists
+// them, and the Music settings page is opened at the right heading for the
+// parts of it that belong to Playback or to Sound.
+
+typedef enum {
+	ROW_SCREEN,	 // switch to `screen`
+	ROW_SECTION, // the Music settings page at `section`
+	ROW_CALL,	 // run `call`
+} group_row_kind_t;
+
+typedef struct {
+	const char *name;
+	group_row_kind_t kind;
+	lv_obj_t **screen;
+	musicsettings_section_t section;
+	void (*call)(void);
+} group_row_t;
+
+static void group_row_cb(lv_event_t *e) {
+	const group_row_t *row = lv_event_get_user_data(e);
+	switch (row->kind) {
+	case ROW_SCREEN:
+		if (row->screen && *row->screen) {
+			switch_screen(*row->screen);
+		}
+		break;
+	case ROW_SECTION:
+		musicsettings_open_section(row->section);
+		break;
+	case ROW_CALL:
+		if (row->call) {
+			row->call();
+		}
+		break;
+	}
+}
+
+static lv_obj_t *group_screens[6];
+
+static void open_group_cb(lv_event_t *e) {
+	lv_obj_t *screen = lv_event_get_user_data(e);
+	switch_screen(screen);
+}
+
+static void open_eq(void) { switch_screen(musicsettings_eq_screen()); }
+static void open_playback(void) { switch_screen(musicsettings_playback_screen()); }
+static void open_fade(void) { switch_screen(musicsettings_fade_screen()); }
+static void open_clock(void) { timeset_show(); }
+static void open_screen_page(void) { switch_screen(screensettings_screen); }
+static void open_keys_page(void) { switch_screen(othersettings_screen); }
+static void open_keyboard_page(void) { switch_screen(keyboard_screen); }
+
+static const group_row_t PLAYBACK_ROWS[] = {
+	{"musicsettings_playback_queue", ROW_CALL, NULL, 0, open_playback},
+	{"musicsettings_crossfade_gapless", ROW_CALL, NULL, 0, open_fade},
+	{"musicsettings_section_library", ROW_SECTION, NULL, MUSICSETTINGS_SECTION_LIBRARY, NULL},
+	{"audiobooks", ROW_SCREEN, &audiobooksettings_screen, 0, NULL},
+};
+static const group_row_t SOUND_ROWS[] = {
+	{"equaliser", ROW_CALL, NULL, 0, open_eq},
+	{"musicsettings_section_sound", ROW_SECTION, NULL, MUSICSETTINGS_SECTION_SOUND, NULL},
+	{"musicsettings_section_volume", ROW_SECTION, NULL, MUSICSETTINGS_SECTION_VOLUME, NULL},
+	{"musicsettings_section_dac", ROW_SECTION, NULL, MUSICSETTINGS_SECTION_DAC, NULL},
+	{"dac", ROW_SCREEN, &dacpage_screen, 0, NULL},
+};
+static const group_row_t APPEARANCE_ROWS[] = {
+	{"appearance", ROW_SCREEN, &appearance_screen, 0, NULL},
+	{"settings_screen", ROW_CALL, NULL, 0, open_screen_page},
+	{"language", ROW_SCREEN, &language_screen, 0, NULL},
+	{"settings_keyboard", ROW_CALL, NULL, 0, open_keyboard_page},
+};
+static const group_row_t BUTTON_ROWS[] = {
+	{"settings_keys", ROW_CALL, NULL, 0, open_keys_page},
+	{"remap_buttons", ROW_SCREEN, &remap_screen, 0, NULL},
+	{"control_centre", ROW_SCREEN, &ccsettings_screen, 0, NULL},
+};
+static const group_row_t CONNECTIVITY_ROWS[] = {
+	{"wi_fi", ROW_SCREEN, &wifisettings_screen, 0, NULL},
+	{"bluetooth", ROW_SCREEN, &btsettings_screen, 0, NULL},
+	{"transfer", ROW_SCREEN, &wifitransfer_screen, 0, NULL},
+	{"airplay", ROW_SCREEN, &airplay_screen, 0, NULL},
+	{"dlna", ROW_SCREEN, &dlna_screen, 0, NULL},
+	{"sonixlink", ROW_SCREEN, &sonixlink_screen, 0, NULL},
+};
+static const group_row_t POWER_ROWS[] = {
+	{"power", ROW_SCREEN, &powersettings_screen, 0, NULL},
+	{"date_and_time", ROW_CALL, NULL, 0, open_clock},
+	{"system", ROW_SCREEN, &systempage_screen, 0, NULL},
+};
+
+typedef struct {
+	const char *title;
+	const char *summary;
+	const lv_image_dsc_t *icon;
+	const group_row_t *rows;
+	int count;
+} group_t;
+
+#define ROWS(list) list, (int)(sizeof(list) / sizeof(list[0]))
+static const group_t GROUPS[] = {
+	{"settings_group_playback", "settings_group_playback_desc", &icon_play_small, ROWS(PLAYBACK_ROWS)},
+	{"settings_group_sound", "settings_group_sound_desc", &icon_sliders, ROWS(SOUND_ROWS)},
+	{"settings_group_appearance", "settings_group_appearance_desc", &icon_sun, ROWS(APPEARANCE_ROWS)},
+	{"settings_group_buttons", "settings_group_buttons_desc", &icon_grid, ROWS(BUTTON_ROWS)},
+	{"settings_group_connectivity", "settings_group_connectivity_desc", &icon_wifi, ROWS(CONNECTIVITY_ROWS)},
+	{"settings_group_power", "settings_group_power_desc", &icon_power_off, ROWS(POWER_ROWS)},
+};
+#define GROUP_COUNT ((int)(sizeof(GROUPS) / sizeof(GROUPS[0])))
+
+// One line of the index: glyph, name, what is inside, chevron; a hairline under.
+static void index_row(lv_obj_t *parent, const group_t *group, lv_obj_t *target) {
+	lv_obj_t *row = ui_box(parent);
+	lv_obj_set_size(row, lv_pct(100), 86);
+	lv_obj_set_style_pad_hor(row, 4, 0);
+	lv_obj_set_style_pad_column(row, 18, 0);
+	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
+	lv_obj_set_style_radius(row, UI_RADIUS_SMALL, 0);
+	lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+	lv_obj_set_style_border_width(row, 1, 0);
+	lv_obj_set_style_border_color(row, theme()->divider, 0);
+	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_clickable(row, true);
+	lv_obj_set_event_bubble(row, true);
+	lv_obj_add_event_cb(row, open_group_cb, LV_EVENT_CLICKED, target);
+
+	lv_obj_t *icon = lv_image_create(row);
+	lv_image_set_src(icon, group->icon);
+	lv_obj_set_style_image_recolor(icon, theme()->accent, 0);
+	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
+	// The glyphs come in several sizes; the index draws them all at one.
+	int32_t w = group->icon->header.w;
+	if (w > 30) {
+		lv_image_set_inner_align(icon, LV_IMAGE_ALIGN_CENTER);
+		lv_image_set_scale(icon, (uint32_t)(LV_SCALE_NONE * 30 / w));
+	}
+	lv_obj_set_size(icon, 32, 32);
+	lv_image_set_inner_align(icon, LV_IMAGE_ALIGN_CENTER);
+
+	lv_obj_t *text = ui_box(row);
+	lv_obj_set_flex_grow(text, 1);
+	lv_obj_set_height(text, LV_SIZE_CONTENT);
+	lv_obj_set_flex_flow(text, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_style_pad_row(text, 2, 0);
+	lv_obj_set_event_bubble(text, true);
+	lv_obj_t *name = ui_label(text, UI_TEXT_BODY, tr(group->title));
+	lv_obj_set_style_text_font(name, &font_ui_24, 0);
+	lv_obj_set_width(name, lv_pct(100));
+	lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+	lv_obj_t *summary = ui_label(text, UI_TEXT_SUPPORT, tr(group->summary));
+	lv_obj_set_width(summary, lv_pct(100));
+	lv_label_set_long_mode(summary, LV_LABEL_LONG_MODE_DOTS);
+
+	lv_obj_t *chevron = lv_image_create(row);
+	lv_image_set_src(chevron, &icon_chevron_right);
+	lv_obj_add_style(chevron, &theme_style_icon, 0);
+	lv_obj_set_style_image_opa(chevron, LV_OPA_60, 0);
+}
+
 void settings_init(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(settings_screen, cfg, "settings");
+	settingsrow_title_as_root(settingsrow_page_title(settings_screen), cfg, 0);
+	dock_reserve(container);
 
 	build_screen_page(cfg);
 	build_other_page(cfg);
 	build_keyboard_page(cfg);
 
-	// In groups, like Music: how it looks, how it is driven, the device.
-	settingsrow_heading(container, "settings_section_personal");
-	settingsrow_add(container, "appearance", NULL, switch_screen_cb, appearance_screen);
-	settingsrow_add(container, "settings_screen", NULL, switch_screen_cb, screensettings_screen);
-	language_bind_menu_row(settingsrow_add(container, "language", NULL, switch_screen_cb, language_screen));
-
-	settingsrow_heading(container, "settings_section_controls");
-	settingsrow_add(container, "settings_keys", NULL, switch_screen_cb, othersettings_screen);
-	settingsrow_add(container, "control_centre", NULL, switch_screen_cb, ccsettings_screen);
-	settingsrow_add(container, "settings_keyboard", NULL, switch_screen_cb, keyboard_screen);
-
-	settingsrow_heading(container, "settings_section_device");
-	settingsrow_add(container, "date_and_time", NULL, clock_clicked_cb, NULL);
-	settingsrow_add(container, "power", NULL, switch_screen_cb, powersettings_screen);
-	settingsrow_add(container, "system", NULL, switch_screen_cb, systempage_screen);
-	// Hidden until the build number in System > Info is tapped five times.
-	// Built regardless, so unlocking is a visibility change rather than a
-	// rebuild of the page.
-	devoptions_row = settingsrow_add(container, "developer_options", NULL, switch_screen_cb, devoptions_screen);
+	for (int g = 0; g < GROUP_COUNT; g++) {
+		const group_t *group = &GROUPS[g];
+		lv_obj_t *screen = lv_obj_create(NULL);
+		group_screens[g] = screen;
+		lv_obj_t *list = settingsrow_page(screen, cfg, group->title);
+		for (int r = 0; r < group->count; r++) {
+			settingsrow_add(list, group->rows[r].name, NULL, group_row_cb, (void *)&group->rows[r]);
+		}
+		// Hidden until the build number in System > Info is tapped five
+		// times. Built regardless, so unlocking is a visibility change rather
+		// than a rebuild of the page.
+		if (group->rows == POWER_ROWS) {
+			devoptions_row = settingsrow_add(list, "developer_options", NULL, switch_screen_cb, devoptions_screen);
+		}
+		switcher_attach_back_gesture(screen);
+		index_row(container, group, screen);
+	}
+	lv_obj_set_style_pad_row(container, 0, 0);
 	settings_refresh_devoptions();
 }

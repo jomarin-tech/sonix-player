@@ -7,6 +7,7 @@
 #include "src/system/playback/playlist.h"
 
 #include <dirent.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <errno.h>

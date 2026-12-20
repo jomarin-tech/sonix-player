@@ -88,7 +88,11 @@ static void load_once(void) {
 
 	// The soname, not the file name: whichever point release the device
 	// carries is the one that answers.
+#ifdef MACOS_BUILD
+	static const char *const NAMES[] = {"@rpath/libsndfile.1.dylib"};
+#else
 	static const char *const NAMES[] = {"libsndfile.so.1", "libsndfile.so"};
+#endif
 	for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]) && !lib_handle; i++) {
 		lib_handle = dlopen(NAMES[i], RTLD_NOW | RTLD_LOCAL);
 	}
@@ -122,6 +126,10 @@ bool sndfile_available(void) {
 const char *sndfile_last_error(void) { return last_error[0] ? last_error : "no error"; }
 
 bool sndfile_handles(const char *filepath) {
+#ifdef MACOS_BUILD
+	// The device's dedicated WAV reader lives in the ALSA backend.
+	if (has_extension(filepath, ".wav")) return true;
+#endif
 	// AIFF and CAF only. libsndfile also reads Wave64, RF64 and Sun/NeXT, but
 	// claiming them would add four extensions to scan in every folder for file
 	// types nobody here has.
