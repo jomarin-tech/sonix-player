@@ -11,17 +11,20 @@
 # The tag has to be OS_version in sonix-packer/assets/*/.../system-info.json,
 # with a "v" in front: bump the version, merge, then tag that commit.
 #
-# What it needs from you, once:
+# The stock firmware every image starts from is HiBy's and not in git. It is
+# taken from, in this order:
 #
-#   The stock firmware, which is HiBy's and not in git: a DRAFT release of
-#   this repository tagged "stock-firmware" with r1_original.upt (and/or
-#   r3proii_original.upt) attached. Drafts are visible only to people with
-#   write access, and the player's update check never offers one.
+#   1. A DRAFT release of this repository tagged "stock-firmware", with
+#      r1_original.upt and/or r3proii_original.upt attached -- to pin a
+#      version. Drafts are visible only to people with write access, and the
+#      player's update check never offers one.
+#   2. Otherwise the repository variables R1_STOCK_FIRMWARE_URL and
+#      R3PII_STOCK_FIRMWARE_URL. R1 defaults to HiBy's own R1 2.0 file, the
+#      Google Drive download linked from HiBy's Help Center
+#      (store.hiby.com/apps/help-center, "R1 Firmware V2.0 Update"). The R3
+#      Pro II has no default: without the variable its image is skipped.
 #
-#     gh release create stock-firmware --draft --title "Stock firmware (CI input)" \
-#        --notes "Input for the release workflow. Do not publish." r1_original.upt
-#
-#   Optional, for Tidal / Qobuz / Podcast Index / Last.fm in the image:
+# Optional, for Tidal / Qobuz / Podcast Index / Last.fm in the image:
 #   repository secrets STREAMING_KEYS_INI (the whole streaming-keys.ini) and
 #   STREAMING_KEYS_KEY (the 64 hex digits of streaming-keys.key). Without
 #   them the image reads only a streaming-keys.ini put on the card.
@@ -62,11 +65,29 @@ jobs:
           done
 
       - name: Fetch the stock firmware
+        env:
+          R1_URL: ${{ vars.R1_STOCK_FIRMWARE_URL || 'https://drive.usercontent.google.com/download?id=1l1FJDWuyGZXMx0jQChfiEuLHaOIHxvoQ&export=download&confirm=t' }}
+          R3PII_URL: ${{ vars.R3PII_STOCK_FIRMWARE_URL }}
         run: |
-          gh release download stock-firmware --repo "$GITHUB_REPOSITORY" \
-            --pattern '*_original.upt' --dir sonix-packer \
-            || { echo "::error::No stock firmware: make a draft release tagged stock-firmware with r1_original.upt attached (see the top of this file)."; exit 1; }
-          ls -l sonix-packer/*_original.upt
+          cd sonix-packer
+          if gh release download stock-firmware --repo "$GITHUB_REPOSITORY" --pattern '*_original.upt' 2>/dev/null; then
+            echo "Stock firmware from the stock-firmware draft release."
+          fi
+          fetch() { # file url
+            if [ -f "$1" ] || [ -z "$2" ]; then return 0; fi
+            echo "Downloading $1"
+            curl -fsSL --retry 3 -o "$1" "$2"
+            # A share link that has stopped working answers with a web page.
+            if [ "$(head -c 1 "$1")" = "<" ] || [ "$(stat -c%s "$1")" -lt 10000000 ]; then
+              echo "::error::$2 did not give a firmware file. Set the repository variable to a working link, or attach the file to a stock-firmware draft release."
+              exit 1
+            fi
+          }
+          fetch r1_original.upt "$R1_URL"
+          fetch r3proii_original.upt "$R3PII_URL"
+          ls -l ./*_original.upt
+          # To notice HiBy replacing the file under the same link.
+          sha256sum ./*_original.upt
 
       - name: Install build tools
         run: |

@@ -367,10 +367,10 @@ players' *Via internet* update finds them:
 3. The workflow builds the player, packs `r1.upt` and `r3proii.upt`, and
    publishes release `v1.4.1` with both attached.
 
-Once, beforehand: attach HiBy's stock firmware to a **draft** release tagged
-`stock-firmware` (the workflow downloads it from there; drafts are never
-offered to players), and optionally add the `STREAMING_KEYS_INI` and
-`STREAMING_KEYS_KEY` repository secrets. The top of the workflow file has the
+The R1's stock firmware is downloaded from HiBy's own link (R1 2.0). To pin
+another version, or to build the R3 Pro II image, see the top of the workflow
+file. Optionally add the `STREAMING_KEYS_INI` and `STREAMING_KEYS_KEY`
+repository secrets for streaming services. The top of the workflow file has the
 details. Running it by hand from the Actions tab builds development images
 as a downloadable artifact without publishing anything.
 
