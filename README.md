@@ -359,13 +359,14 @@ and the device boots normally again. Works on both the R1 and the R3 Pro II.
 `.github/workflows/release.yml` builds both images and publishes them, so the
 players' *Via internet* update finds them:
 
-1. Raise `OS_version` in both `system-info.json` files (e.g. `1.4.1`), merge.
-2. Tag that commit and push the tag:
-   ```bash
-   git tag v1.4.1 && git push origin v1.4.1
-   ```
-3. The workflow builds the player, packs `r1.upt` and `r3proii.upt`, and
-   publishes release `v1.4.1` with both attached.
+1. Raise `OS_version` in both `system-info.json` files (e.g. `1.4.1`).
+2. Push or merge that to `main`.
+3. The workflow sees that `v1.4.1` has no release yet, builds the player,
+   packs `r1.upt` and `r3proii.upt`, and publishes release `v1.4.1` with both
+   attached, tagging that commit.
+
+A push to `main` that leaves the version alone builds nothing, so ordinary
+changes reach the players only when the version is raised.
 
 The R1's stock firmware is downloaded from HiBy's own link (R1 2.0). To pin
 another version, or to build the R3 Pro II image, see the top of the workflow

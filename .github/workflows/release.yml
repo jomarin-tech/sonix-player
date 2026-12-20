@@ -1,15 +1,18 @@
 # Builds the firmware images the player's online update installs, and
 # publishes them as a GitHub release of this repository.
 #
-#   Push a tag "vX.Y.Z"   -> release images built, a release vX.Y.Z published
-#                            with r1.upt and r3proii.upt attached. Every
-#                            player whose system-info.json names this
-#                            repository as "ota-repo" is offered it.
+#   Push to main          -> if OS_version in system-info.json has no release
+#                            yet, the images are built and release vX.Y.Z is
+#                            published, tagging that commit. Every player
+#                            whose system-info.json names this repository as
+#                            "ota-repo" is offered it. If that version is
+#                            already released, nothing is built.
+#   Push a tag "vX.Y.Z"   -> the same, for that tag (it must be OS_version).
 #   Run it by hand        -> development images (-dev version), kept as a
 #   (Actions tab)            workflow artifact for 14 days, nothing published.
 #
-# The tag has to be OS_version in sonix-packer/assets/*/.../system-info.json,
-# with a "v" in front: bump the version, merge, then tag that commit.
+# So to ship: raise OS_version in both system-info.json files (sonix-packer/
+# assets/*/usr/resource/sonix/components/) and push or merge to main.
 #
 # The stock firmware every image starts from is HiBy's and not in git. It is
 # taken from, in this order:
@@ -33,25 +36,74 @@ name: Release firmware
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+# One at a time, in push order: two quick pushes must not race to publish.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-firmware
   cancel-in-progress: false
 
 jobs:
+  # Whether this run publishes, and under which tag. Seconds, so a push that
+  # does not raise the version costs nothing.
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.decide.outputs.mode }}
+      tag: ${{ steps.decide.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read_version() {
+            python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(next(v for k,v in d.items() if k.lower()=="os_version"))' "$1"
+          }
+          versions=""
+          for json in sonix-packer/assets/*/usr/resource/sonix/components/system-info.json; do
+            v="$(read_version "$json")"
+            echo "$json: OS_version $v"
+            versions="$versions $v"
+          done
+          version="$(echo $versions | tr ' ' '\n' | sort -u)"
+          if [ "$(echo "$version" | wc -w | tr -d ' ')" != "1" ]; then
+            echo "::error::The models' system-info.json files disagree on OS_version:$versions"
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            mode=dev; tag=""
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            mode=release; tag="$GITHUB_REF_NAME"
+          else
+            tag="v$version"
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              mode=skip
+              echo "::notice::$tag is already released. Raise OS_version to publish a new one."
+            else
+              mode=release
+              echo "::notice::$tag has no release yet: building and publishing it."
+            fi
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   firmware:
+    needs: decide
+    if: needs.decide.outputs.mode != 'skip'
     runs-on: ubuntu-24.04
     # The first run compiles the MIPS toolchain (gcc, binutils, glibc): about
     # an hour. It is cached afterwards.
     timeout-minutes: 180
     env:
       GH_TOKEN: ${{ github.token }}
-      IS_RELEASE: ${{ github.ref_type == 'tag' && '1' || '0' }}
+      IS_RELEASE: ${{ needs.decide.outputs.mode == 'release' && '1' || '0' }}
+      RELEASE_TAG: ${{ needs.decide.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -61,7 +113,7 @@ jobs:
         if: env.IS_RELEASE == '1'
         run: |
           for json in sonix-packer/assets/*/usr/resource/sonix/components/system-info.json; do
-            RELEASE_TAG="$GITHUB_REF_NAME" python3 tools/check-release-version.py "$json"
+            python3 tools/check-release-version.py "$json"
           done
 
       - name: Fetch the stock firmware
@@ -137,7 +189,7 @@ jobs:
           cp sonix-player/sonix_player sonix-player/sonix_launch sonix-packer/
           cd sonix-packer
           if [ "$IS_RELEASE" = "1" ]; then
-            RELEASE_BUILD=1 RELEASE_TAG="$GITHUB_REF_NAME" ./sonix_firmware_packer.sh
+            RELEASE_BUILD=1 ./sonix_firmware_packer.sh
           else
             ./sonix_firmware_packer.sh
           fi
@@ -147,7 +199,7 @@ jobs:
       - name: Keep the images
         uses: actions/upload-artifact@v4
         with:
-          name: firmware-${{ github.ref_name }}-${{ github.sha }}
+          name: firmware-${{ needs.decide.outputs.tag || 'dev' }}-${{ github.sha }}
           path: |
             sonix-packer/r1.upt
             sonix-packer/r3proii.upt
@@ -162,9 +214,11 @@ jobs:
           cd sonix-packer
           files=""
           for f in r1.upt r3proii.upt; do [ -f "$f" ] && files="$files $f"; done
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" $files --clobber --repo "$GITHUB_REPOSITORY"
+          # On a push to main the tag does not exist yet: the release creates
+          # it on the commit that was built.
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" $files --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$GITHUB_REF_NAME" $files --repo "$GITHUB_REPOSITORY" \
-              --title "Sonix ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+            gh release create "$RELEASE_TAG" $files --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "Sonix ${RELEASE_TAG#v}" --generate-notes
           fi
