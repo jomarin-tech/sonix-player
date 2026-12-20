@@ -1,0 +1,10 @@
+key 2
+wait 600
+tap 380 600
+wait 800
+tap 240 347
+wait 900
+shot pl2.png
+tap 200 180
+wait 1500
+shot pl3.png

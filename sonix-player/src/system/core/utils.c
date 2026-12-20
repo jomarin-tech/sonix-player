@@ -1,7 +1,11 @@
 // pthread_getattr_np, for the stack bounds the crash handler reports.
 #define _GNU_SOURCE
 
+#ifdef MACOS_BUILD
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include "utils.h"
 
 #include <signal.h>
@@ -190,6 +194,7 @@ void formatDoubleProgress(double current_secs, double total_secs, char *buffer, 
 // *lower* a thread this far. The fallback nice(19)-equivalent via setpriority
 // covers kernels where pthread_setschedparam is refused.
 #include <pthread.h>
+#ifndef MACOS_BUILD
 #include <sched.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
@@ -380,6 +385,34 @@ void thread_be_realtime(const char *name, int priority) {
 	}
 }
 
+#else
+// macOS manages scheduling. Keep names visible to Instruments and leave
+// crash handling to the debugger instead of installing the device guard.
+void thread_signal_stack(void) {}
+bool thread_stack_bounds(uintptr_t *low, uintptr_t *high) {
+	pthread_t thread = pthread_self();
+	uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(thread);
+	if (low) *low = top - pthread_get_stacksize_np(thread);
+	if (high) *high = top;
+	return top != 0;
+}
+void thread_set_background_level(bool above_idle) {
+	pthread_set_qos_class_self_np(above_idle ? QOS_CLASS_UTILITY : QOS_CLASS_BACKGROUND, 0);
+}
+void thread_be_background(const char *name) {
+	if (name) pthread_setname_np(name);
+	thread_set_background_level(false);
+}
+void thread_be_low_priority(const char *name) {
+	if (name) pthread_setname_np(name);
+	thread_set_background_level(true);
+}
+void thread_be_realtime(const char *name, int priority) {
+	if (name) pthread_setname_np(name);
+	pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+}
+#endif
+
 void deadline_in_ms(struct timespec *out, unsigned int ms) {
 	if (!out) {
 		return;
@@ -402,11 +435,24 @@ void deadline_in_ms(struct timespec *out, unsigned int ms) {
 // of reaching on a machine with fifty-five megabytes.
 // ---------------------------------------------------------------------------
 
+void heap_trim(void) {
+#ifdef MACOS_BUILD
+	malloc_zone_pressure_relief(NULL, 0);
+#else
+	malloc_trim(0);
+#endif
+}
+
 void heap_usage(size_t *in_use, size_t *from_system) {
 	size_t used = 0;
 	size_t total = 0;
 
-#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
+#ifdef MACOS_BUILD
+	malloc_statistics_t info;
+	malloc_zone_statistics(NULL, &info);
+	used = info.size_in_use;
+	total = info.size_allocated;
+#elif defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
 	struct mallinfo2 info = mallinfo2();
 	used = info.uordblks;
 	total = info.arena + info.hblkhd;

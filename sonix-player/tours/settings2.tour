@@ -1,0 +1,16 @@
+key 4
+wait 500
+tap 240 278
+wait 500
+tap 240 308
+wait 700
+shot st4.png
+key 4
+wait 400
+tap 240 363
+wait 500
+tap 240 308
+wait 600
+drag 240 600 240 150
+wait 600
+shot st5.png

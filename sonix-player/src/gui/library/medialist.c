@@ -13,6 +13,7 @@
 
 #include "src/gui/nowplaying/coverloader.h"
 #include "src/gui/fonts/fonts.h"
+#include "src/gui/shell/dock.h"
 #include "src/gui/shell/gui.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/settings/musicsettings.h"
@@ -3517,20 +3518,24 @@ static void menu_playlist_action(void *user) {
 	}
 }
 
-// "Add to queue": the track goes where the setting puts it, right after the one
-// playing or at the end -- see playlist_enqueue().
-//
-// And the queue on disk is refreshed here rather than left to the next track
-// change: the mirror only writes it when a track is loaded, so a track queued
-// and then a power-off would be a track the next boot has never heard of.
-static void menu_queue_action(void *user) {
+
+// Two explicit actions instead of one that depends on a setting: "Play next"
+// puts the track right after the one playing (successive ones keep the order
+// they were chosen in), "Add to end of queue" after everything already in it.
+// The queue on disk is written now so a power-off does not lose the addition.
+static void menu_play_next_action(void *user) {
 	(void)user;
-	if (!menu_path[0]) {
-		return;
-	}
-	if (playlist_enqueue(menu_path)) {
+	if (menu_path[0] && playlist_insert_next(menu_path)) {
 		device_state_queue_changed();
-		toast_success("added_to_the_queue");
+		toast_success("queue_toast_play_next");
+	}
+}
+
+static void menu_queue_end_action(void *user) {
+	(void)user;
+	if (menu_path[0] && playlist_insert_at(menu_path, playlist_count())) {
+		device_state_queue_changed();
+		toast_success("queue_toast_added_end");
 	}
 }
 
@@ -3589,7 +3594,7 @@ static void menu_btn_cb(lv_event_t *e) {
 		menu_album[0] = '\0';
 	}
 
-	popover_item_t items[5];
+	popover_item_t items[6];
 	int n = 0;
 	// The two "add to" lines stay next to each other: they are the same kind
 	// of thing, and reading past one to reach the other is friction with no
@@ -3598,7 +3603,8 @@ static void menu_btn_cb(lv_event_t *e) {
 	// it.
 	items[n++] = (popover_item_t){
 		library_fav_contains(menu_path) ? "remove_from_favourites" : "medialist_add_to_favourites", menu_fav_action, NULL};
-	items[n++] = (popover_item_t){"add_to_queue", menu_queue_action, NULL};
+	items[n++] = (popover_item_t){"queue_play_next", menu_play_next_action, NULL};
+	items[n++] = (popover_item_t){"queue_add_to_end", menu_queue_end_action, NULL};
 	// Inside a playlist the useful action is the opposite one: this list is
 	// where the track already is, so offering to file it somewhere else while
 	// looking at it would be the wrong way round.
@@ -3698,6 +3704,7 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 	lv_obj_set_style_pad_ver(p->list, 0, 0);
 	lv_obj_set_scroll_dir(p->list, LV_DIR_VER);
 	lv_obj_set_scrollbar_mode(p->list, LV_SCROLLBAR_MODE_AUTO);
+	dock_reserve(p->list); // the last row scrolls clear of the dock
 	lv_obj_add_event_cb(p->list, scroll_cb, LV_EVENT_SCROLL, p);
 
 	// The bar behind the heading row for an album under its head (see

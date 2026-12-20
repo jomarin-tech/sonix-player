@@ -1,17 +1,19 @@
 #include "clock.h"
 
+#include <stdio.h>
+#include "src/system/core/config.h"
+
+#ifndef MACOS_BUILD
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/rtc.h>
 #include <pthread.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/time.h>
 #include <unistd.h>
 
-#include "src/system/core/config.h"
 #include "src/system/core/json.h"
 #include "src/system/device/tzrules.h"
 #include "src/system/net/http.h"
@@ -771,6 +773,8 @@ void clock_remember(void) {
 	config_set_int("clock", "last_seen", (long)now);
 	config_save();
 }
+
+#endif // !MACOS_BUILD
 
 // ---------------------------------------------------------------------------
 // 12 or 24 hour

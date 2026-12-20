@@ -1,0 +1,20 @@
+key 2
+wait 400
+play
+wait 400
+key 3
+wait 900
+tap 400 753
+wait 900
+shot q1.png
+tap 375 88
+wait 400
+tap 240 294
+wait 400
+shot q2.png
+tap 375 88
+wait 500
+shot q3.png
+tap 400 765
+wait 500
+shot q4.png

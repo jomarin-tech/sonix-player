@@ -1,0 +1,19 @@
+key 2
+wait 500
+play
+wait 600
+key p
+wait 1200
+key p
+wait 1200
+tap 240 714
+wait 800
+tap 300 395
+wait 900
+shot q1_select.png
+tap 425 238
+wait 600
+shot q2_closed.png
+drag 240 300 240 40
+wait 800
+shot q3_dismissed.png

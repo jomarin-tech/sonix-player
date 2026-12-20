@@ -1,0 +1,23 @@
+key 2
+wait 300
+play
+wait 400
+key b
+wait 500
+key 1
+wait 800
+shot f_home.png
+key 2
+wait 600
+shot f_lib.png
+key 3
+wait 900
+shot f_np.png
+key 4
+wait 600
+shot f_set.png
+key p
+wait 600
+key p
+wait 1200
+shot f_saver.png

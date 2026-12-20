@@ -8,10 +8,13 @@ LVGL.
 
 Everything it can do is in **[FEATURES.md](FEATURES.md)**.
 
+**Developing on a Mac?** [Start the native R1 simulator](#native-macos-r1-simulator)
+with `./dev watch`. Leave the player disconnected during UI development.
+
 ## Install
 
 1. Download the firmware for your player from the
-   **[latest release](https://github.com/Tartarus6/sonix-player/releases/latest)**:
+   **[latest release](https://github.com/jomarin-tech/sonix-player/releases/latest)**:
    `r3proii.upt` for the R3 Pro II, `r1.upt` for the R1. **Never the other
    one**: the update does not check which player it is given.
 2. Charge the player **above 30%**.
@@ -56,12 +59,102 @@ into each image.
 Each player only looks for its own image, and never offers the other's: the
 recovery system does not check what it is given.
 
-There are two builds from one tree:
+There are three builds from one tree.
 
-| | binary | runs on |
+| Target | Binary | Platform |
 |---|---|---|
-| **host** | `sonix_player_host` | your PC, in an SDL window |
-| **target** | `sonix_player` | the device |
+| **host** | `sonix_player_host` | Linux desktop with SDL2 |
+| **target** | `sonix_player` | HiBy device |
+| **macos** | `build_macos/sonix_player_macos` | Native macOS R1 simulator with local audio |
+
+---
+
+## Native macOS R1 simulator
+
+Run the real Sonix LVGL interface in a 480 × 800 window. The Mac uses SDL2
+for display, mouse input and audio. It runs the shared C code with R1
+resources and a local card. Device compilation is a separate step.
+
+### First launch
+
+On a new Mac, install Xcode or its Command Line Tools, Python 3 and
+Homebrew. Install dependencies once, then start from the repository root.
+
+```bash
+brew install pkgconf sdl2 freetype opusfile wavpack libsndfile ffmpeg
+./dev watch
+```
+
+The first build fetches LVGL 9.6.0. The launcher generates three short
+instrumentals locally with FFmpeg and opens the Midnight home screen.
+Press **N** to play. Click the song title or press **3** for Now Playing.
+Close the window or press Ctrl+C to stop watch mode. You can also
+double-click **Start R1.command** in Finder to start watch mode in Terminal.
+
+| Command from the repository root | Result |
+|---|---|
+| `./dev` | Build and launch once with the demo queue paused. |
+| `./dev watch` | Restart on theme edits. Rebuild on source changes and restart after a successful build. |
+| `./dev stock` | Run without injecting Midnight or the demo queue. Uses the same local files and settings. |
+| `./dev rescan` | Launch with a fresh scan of the virtual card after adding music. |
+| `./dev build` | Compile the Mac app and generate `sonix-player/compile_commands.json` for clangd. |
+| `./dev test` | Check the display, gestures, library, local playback, queue and screenshots on a temporary card, then report Clang syntax failures. |
+
+Click and drag to simulate touch. Use **1** for Home, **2** for Music,
+**3** for Now Playing, **4** for Settings and **5** for a screenshot.
+**U/I** adjust the simulated volume, **B/M** skip forward/back, and **P**
+acts as power. Hold P for the power menu.
+
+### Make your first edit
+
+1. Open [Midnight/theme.json](sonix-player/themes/Midnight/theme.json).
+   Change `accent` to `#60CEBD` and save in watch mode. The round play
+   button and progress bar should change color. The first accent swatch
+   uses this value. A different swatch selected in Settings takes priority.
+2. Change `tile_radius` (0–48) or `grid_gap` (0–24). Set `home_player` to
+   `false` for a full-height grid. The `dark` and `light` palettes accept
+   `#RRGGBB` colors. Keep the JSON file below 4096 bytes.
+3. Set `player_layout` to 0 for standard, 1 for waveform or 2 for Studio.
+   A saved player layout takes priority. For a new design, start in
+   [main_menu.c](sonix-player/src/gui/shell/main_menu.c) or
+   [player.c](sonix-player/src/gui/nowplaying/player.c). Both are shared
+   with the device. [gridpage.c](sonix-player/src/gui/shell/gridpage.c)
+   builds the tiles and [theme.c](sonix-player/src/gui/shell/theme.c)
+   applies colors to shared styles.
+
+The shared loader can also read `Themes/Custom/theme.json` from the card
+at startup. Try that path under the virtual card with `./dev stock`.
+For a future device build, the same path is relative to the microSD root.
+Keep Mac-specific code in [platform/macos](sonix-player/platform/macos).
+The build selects its replacement services in
+[make/macos.mk](sonix-player/make/macos.mk).
+
+### Files and checks
+
+All paths below are relative to `sonix-player/`. Copy your own test tracks
+into `runtime/R1/sdcard/Music/`. Operations in the UI affect these copies.
+The generated album lives in `Music/Sonix Demo/` on that card. The launcher
+leaves an existing demo folder alone. Enable **Remember track** to use
+Sonix’s saved playback session instead of the startup queue.
+
+- Screenshots go to `runtime/R1/sdcard/Screenshots/`.
+- Preferences persist in `runtime/R1/config/`. The initial language is English.
+- `build_macos/` holds the binary, `audit.log` and test captures
+  `home.png`, `music.png` and `player.png`. Run `make clean-macos` in
+  `sonix-player/` to clear build output while keeping preferences and music.
+- Run `make test-macos` for the isolated test or `make audit-macos` for the
+  source check. SDL’s disk driver writes test audio to a temporary file so
+  the test can check for nonzero samples without playing through speakers.
+
+### Simulator limits
+
+The local output path decodes mono and stereo music to 16-bit PCM.
+FLAC, MP3 and WAV are covered by the playback test. The simulator uses
+the Mac clock and a simulated 85% battery. It does not reproduce DAC
+behavior, bit-perfect output, gapless transitions, fades, physical power
+management, Bluetooth, Wi-Fi, USB audio, ADB, network streaming or firmware
+updates. Startup messages about missing Linux hardware, TLS and service
+keys are expected. Shutdown and reboot close the app.
 
 ---
 
@@ -260,6 +353,27 @@ and the device boots normally again. Works on both the R1 and the R3 Pro II.
 
 
 ## Creating the firmware image
+
+### Releases from GitHub Actions
+
+`.github/workflows/release.yml` builds both images and publishes them, so the
+players' *Via internet* update finds them:
+
+1. Raise `OS_version` in both `system-info.json` files (e.g. `1.4.1`), merge.
+2. Tag that commit and push the tag:
+   ```bash
+   git tag v1.4.1 && git push origin v1.4.1
+   ```
+3. The workflow builds the player, packs `r1.upt` and `r3proii.upt`, and
+   publishes release `v1.4.1` with both attached.
+
+The R1's stock firmware is downloaded from HiBy's own link (R1 2.0). To pin
+another version, or to build the R3 Pro II image, see the top of the workflow
+file. Optionally add the `STREAMING_KEYS_INI` and `STREAMING_KEYS_KEY`
+repository secrets for streaming services. The top of the workflow file has the
+details. Running it by hand from the Actions tab builds development images
+as a downloadable artifact without publishing anything.
+
 
 The packer looks only next to itself:
 

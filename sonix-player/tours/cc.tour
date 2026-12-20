@@ -1,0 +1,5 @@
+key 1
+wait 500
+drag 240 10 240 600
+wait 800
+shot cc1.png

@@ -6,110 +6,124 @@
 
 #include "lvgl/lvgl.h"
 
+#include "src/gui/fonts/fonts.h"
+#include "src/gui/library/music.h"
 #include "src/gui/nowplaying/cover.h"
 #include "src/gui/nowplaying/coverloader.h"
-#include "src/gui/fonts/fonts.h"
-#include "src/gui/shell/clocklabel.h"
-#include "src/gui/shell/icons.h"
 #include "src/gui/nowplaying/player.h"
-#include "src/gui/shell/scrolltext.h"
+#include "src/gui/nowplaying/trackmenu.h"
+#include "src/gui/shell/clocklabel.h"
+#include "src/gui/shell/components.h"
+#include "src/gui/shell/dock.h"
+#include "src/gui/shell/icons.h"
+#include "src/gui/shell/playback_model.h"
+#include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
-#include "src/system/device/clock.h"
 #include "src/system/core/config.h"
-#include "src/system/playback/device_state.h"
+#include "src/system/core/lang.h"
 #include "src/system/device/power.h"
 #include "src/system/device/screensaverpics.h"
+#include "src/system/library/library.h"
+#include "src/system/playback/device_state.h"
 
-// Movement that turns a press into a drag, and how long the slide that follows
-// the release lasts. The dismiss threshold itself is a quarter of the screen,
-// applied in drag_cb; short of it the panel slides back down, like the control
-// centre.
+// ---------------------------------------------------------------------------
+// The playback screensaver
+//
+// What the panel shows when it lights back up while music is loaded: the
+// cover, the title, the progress, and previous / play-pause / next that work
+// straight away. Power then Next is one track skipped; Power, Queue, a row is
+// one particular track chosen -- without passing through Now Playing and
+// without losing the page underneath, which a swipe up returns to unchanged.
+//
+// Layout (480 x 800, top to bottom): a status line, the cover (shrinking when
+// the title needs two lines so nothing below it moves), title and artist,
+// progress, the transport cluster, the Queue chip, and the swipe hint.
+// ---------------------------------------------------------------------------
+
 #define DRAG_ENGAGE_PX 8
 #define DISMISS_ANIM_MS 180
 
-static lv_obj_t *saver;		 // the whole thing, full screen on the top layer
-static lv_obj_t *cover_img;	 // the artwork, filling what is above the strip
-static lv_obj_t *cover_placeholder; // the note, for a track that has none
-static lv_obj_t *info_strip; // the blurred block along the bottom
-static lv_obj_t *cover_box;	 // the artwork's frame, everything above the strip
+#define COVER_TOP 64
+#define COVER_MAX 340
+#define COVER_MIN 200
+#define META_BOTTOM 500
+#define PROGRESS_Y 512
+#define TRANSPORT_Y 572
+#define CHIP_Y 690
+#define HINT_Y 752
+#define QUEUE_ROWS 40
+#define TITLE_W 380
+
+static lv_obj_t *saver;
+static lv_obj_t *backdrop_img; // a picture from the card, in Images mode
+static lv_obj_t *backdrop_dim;
+static lv_obj_t *status_time;
+static lv_obj_t *status_battery;
+static lv_obj_t *date_label;
+static lv_obj_t *source_label;
+static ui_cover_t cover;
+static lv_obj_t *meta;
 static lv_obj_t *title_label;
 static lv_obj_t *artist_label;
-static lv_obj_t *clock_label;
+static lv_obj_t *heart_btn;
+static ui_progress_t progress;
+static ui_transport_t transport;
+static lv_obj_t *queue_chip;
+static lv_obj_t *hint;
+static lv_obj_t *hint_label;
+static lv_obj_t *playing_group; // everything that needs a loaded track
+static lv_obj_t *empty_box;
+static lv_obj_t *lock_box;
 static lv_timer_t *clock_timer;
 
+static ui_sheet_t queue_sheet;
+typedef struct {
+	ui_row_t row;
+	int index;
+} queue_row_t;
+static queue_row_t queue_rows[QUEUE_ROWS];
+static lv_obj_t *queue_more;
+static unsigned queue_shown_revision;
+static int queue_shown_index = -2;
+// The first index the sheet lists. Fixed while the sheet is open, so a tapped
+// row stays under the finger and simply becomes the highlighted one.
+static int queue_first;
+
 static bool enabled;
+static bool touch_lock;
+static bool locked;
+static bool reshow_after_queue;
 static int screen_w, screen_h;
-static int strip_h;
-
-// What the strip falls back to when there is no artwork to size it from, and
-// the height it always has over a picture from the folder -- there the block
-// is built to order rather than borrowed, so there is nothing to measure.
-#define DEFAULT_STRIP_H 250
 
 // ---------------------------------------------------------------------------
-// Pictures from the card
+// Pictures from the card (Images mode)
 //
-// The other thing the screensaver can show: one of the JPEGs in the card's
-// Screensaver folder, a different one each time the screen lights up. Which
-// files qualify and which one comes up is screensaverpics.h; what is left here
-// is the drawing and the pixels it owns.
-//
-// Nothing is decoded on this thread. The picture for the next wake is asked of
-// the cover loader as the panel goes dark and is waiting, decoded, by the time
-// the screen comes back -- so a wake costs a pointer swap rather than a card
-// read, a JPEG and a blur with the interface thread standing still and the
-// audio decoder sharing the one core with it.
+// One of the JPEGs in the card's Screensaver folder, a different one each time
+// the screen lights up, drawn full screen and dimmed behind the controls.
+// Nothing is decoded on this thread: the next picture is asked of the cover
+// loader as the panel goes dark and is waiting by the time it comes back.
 // ---------------------------------------------------------------------------
+
+#define PICTURE_STRIP_H 250
 
 static screensaver_source_t source;
-// The picture on screen and the blurred block over its lower part. Owned here,
-// not by the player: freed here whenever a different one is chosen or the
-// screensaver goes away.
 static cover_image_t image_pic, image_strip;
-static char image_file[512]; // what image_pic was built from
-
-// The one being prepared for the next wake: `next_file` while it is out with
-// the loader, and the pixels once they have been collected.
+static char image_file[512];
 static cover_image_t next_pic, next_strip;
 static char next_file[512];
-static bool next_ready;	  // next_pic/next_strip hold a collected picture
-static bool next_pending; // a request is out with the loader
-
-// Resizes the strip and gives the picture whatever it should have.
-//
-// LVGL draws a background image at its own size, centred, and paints whatever
-// is left over in the background colour, so a strip even a few pixels taller
-// than the blurred block would show a black bar above it and another below.
-// The height is therefore taken from the picture, leaving nothing to paint.
-//
-// Over an album cover the picture's box stops where the strip starts. Over a
-// photograph from the folder it is the whole screen: there the strip is drawn
-// ON TOP of a picture that fills the panel, which is what "the blurred part
-// hides the bottom of the image" means.
-//
-// Cheap, and a no-op unless something has actually changed.
-static int cover_box_h;
-
-static void set_strip_height(int height) {
-	if (height <= 0 || height >= screen_h) {
-		return;
-	}
-	if (height != strip_h) {
-		strip_h = height;
-		lv_obj_set_height(info_strip, strip_h);
-		lv_obj_align(info_strip, LV_ALIGN_BOTTOM_MID, 0, 0);
-	}
-	int want = source == SCREENSAVER_SOURCE_IMAGES ? screen_h : screen_h - strip_h;
-	if (want != cover_box_h) {
-		cover_box_h = want;
-		lv_obj_set_height(cover_box, cover_box_h);
-	}
-}
+static bool next_ready;
+static bool next_pending;
 
 bool screensaver_is_visible(void) { return saver && !lv_obj_is_hidden(saver); }
 bool screensaver_get_enabled(void) { return enabled; }
-
 screensaver_source_t screensaver_source(void) { return source; }
+bool screensaver_touch_lock(void) { return touch_lock; }
+
+void screensaver_set_touch_lock(bool on) {
+	touch_lock = on;
+	config_set_bool("screen", "touch_lock", on);
+	config_save();
+}
 
 static void request_next(void);
 static void drop_next(void);
@@ -119,8 +133,6 @@ void screensaver_set_source(screensaver_source_t chosen) {
 	config_set_int("screen", "screensaver_source", (int)source);
 	config_save();
 	if (source == SCREENSAVER_SOURCE_IMAGES) {
-		// Asked for now rather than at the first screen-off, so the first wake
-		// after the option is chosen already has a picture to show.
 		request_next();
 	} else {
 		drop_next();
@@ -131,29 +143,19 @@ void screensaver_set_card_root(const char *root) { screensaverpics_set_root(root
 
 bool screensaver_has_images(void) { return screensaverpics_any(screen_w, screen_h); }
 
-// Picks the next picture and puts it out to decode. Called as the panel goes
-// dark, which is the whole point: the card read and the JPEG happen on the
-// loader thread at background priority over a screen nobody is looking at.
-//
-// A no-op while one is already in hand or in flight, so the repeated wake-hook
-// calls cost nothing.
 static void request_next(void) {
 	if (source != SCREENSAVER_SOURCE_IMAGES || next_ready || next_pending) {
 		return;
 	}
 	char chosen[sizeof(next_file)];
 	if (!screensaverpics_pick(image_file, screen_w, screen_h, chosen, sizeof(chosen))) {
-		// The folder gave nothing at all -- emptied, or the card taken out.
-		// What is already up stays up: it is still a picture, and black is not.
 		return;
 	}
 	snprintf(next_file, sizeof(next_file), "%s", chosen);
 	next_pending = true;
-	coverloader_request_screensaver(next_file, screen_w, screen_h, screen_w, DEFAULT_STRIP_H);
+	coverloader_request_screensaver(next_file, screen_w, screen_h, screen_w, PICTURE_STRIP_H);
 }
 
-// Takes delivery of a finished decode, if there is one. Cheap and non-blocking:
-// called at every wake and on the tick while the screensaver is up.
 static void collect_next(void) {
 	if (!next_pending) {
 		return;
@@ -166,8 +168,6 @@ static void collect_next(void) {
 	}
 	next_pending = false;
 	if (!found) {
-		// It passed the header check and still would not decode. Forgotten, so
-		// the next request picks another rather than retrying this one.
 		next_file[0] = '\0';
 		return;
 	}
@@ -190,9 +190,30 @@ static void drop_next(void) {
 }
 
 static void drop_image(void) {
+	if (backdrop_img) {
+		lv_image_set_src(backdrop_img, NULL);
+	}
 	cover_free(&image_pic);
 	cover_free(&image_strip);
 	image_file[0] = '\0';
+}
+
+// Off the screen first, then free: LVGL keeps drawing from the buffer it was
+// given.
+static void promote_next(void) {
+	if (!next_ready) {
+		return;
+	}
+	lv_image_set_src(backdrop_img, NULL);
+	cover_free(&image_pic);
+	cover_free(&image_strip);
+	image_pic = next_pic;
+	image_strip = next_strip;
+	snprintf(image_file, sizeof(image_file), "%s", next_file);
+	memset(&next_pic, 0, sizeof(next_pic));
+	memset(&next_strip, 0, sizeof(next_strip));
+	next_ready = false;
+	next_file[0] = '\0';
 }
 
 void screensaver_set_enabled(bool on) {
@@ -201,7 +222,7 @@ void screensaver_set_enabled(bool on) {
 	config_save();
 	if (!on) {
 		if (screensaver_is_visible()) {
-			screensaver_hide(); // frees what is held on its way out
+			screensaver_hide();
 		} else {
 			drop_next();
 		}
@@ -212,231 +233,341 @@ void screensaver_set_enabled(bool on) {
 // what it shows
 // ---------------------------------------------------------------------------
 
-static void refresh_clock(void) { clocklabel_refresh(clock_label); }
+static void refresh_status(void) {
+	clocklabel_refresh(status_time);
+	device_state_t state;
+	device_state_refresh_battery();
+	device_state_get(&state);
+	lv_label_set_text_fmt(status_battery, "%s%%%s", state.battery_percent, state.battery_charging ? " +" : "");
 
-// What refresh_content() last drew, so the tick below can tell an idle moment
-// from a track that changed while the screensaver was up.
-static char shown_file[512];
-static const void *shown_cover;
+	// "MONDAY, 21 DEC" -- the weekday and month names come from the language
+	// file where it has them.
+	static const char *const DAYS[7] = {"day_sunday", "day_monday", "day_tuesday", "day_wednesday",
+										"day_thursday", "day_friday", "day_saturday"};
+	static const char *const MONTHS[12] = {"podcast_january", "podcast_february", "podcast_march",
+										   "podcast_april", "podcast_may", "podcast_june",
+										   "podcast_july", "podcast_august", "podcast_september",
+										   "podcast_october", "podcast_november", "podcast_december"};
+	time_t now = time(NULL);
+	struct tm t;
+	if (localtime_r(&now, &t)) {
+		char text[96];
+		snprintf(text, sizeof(text), "%s, %d %.3s", tr(DAYS[t.tm_wday % 7]), t.tm_mday, tr(MONTHS[t.tm_mon % 12]));
+		for (char *p = text; *p; p++) {
+			if (*p >= 'a' && *p <= 'z') *p -= 32;
+		}
+		lv_label_set_text(date_label, text);
+	}
+}
 
-static void refresh_content(void);
+// Two lines at most for the title: measured, and cut with an ellipsis beyond.
+// Returns the height it takes so the cover can give way.
+static int set_title(const char *text) {
+	const lv_font_t *font = &font_ui_32;
+	lv_point_t size;
+	lv_text_get_size(&size, text, font, 0, 0, TITLE_W, LV_TEXT_FLAG_NONE);
+	int line = lv_font_get_line_height(font);
+	int lines = (size.y + line / 2) / line;
+	lv_label_set_text(title_label, text);
+	if (lines > 2) {
+		lv_label_set_long_mode(title_label, LV_LABEL_LONG_MODE_DOTS);
+		lv_obj_set_height(title_label, line * 2);
+		lines = 2;
+	} else {
+		lv_label_set_long_mode(title_label, LV_LABEL_LONG_MODE_WRAP);
+		lv_obj_set_height(title_label, LV_SIZE_CONTENT);
+	}
+	return lines < 1 ? line : line * lines;
+}
 
-// Runs while the screensaver is up. The clock is the obvious reason, but the
-// important one is the track: the player frees its artwork at every track
-// change and calls screensaver_release_artwork(), which blanks the picture, so
-// this check is what puts the new one back.
+static void set_cover_size(int size) {
+	if (size == cover.size) {
+		return;
+	}
+	cover.size = size;
+	lv_obj_set_size(cover.box, size, size);
+	lv_obj_set_size(cover.image, size, size);
+	lv_obj_set_pos(cover.box, (screen_w - size) / 2, COVER_TOP);
+}
+
+static void refresh_heart(const playback_snapshot_t *s) {
+	bool fav = !s->live && s->path[0] && library_fav_contains(s->path);
+	ui_icon_button_set_icon(heart_btn, fav ? &icon_heart_filled : &icon_heart_outline);
+	lv_obj_set_style_image_recolor(lv_obj_get_child(heart_btn, 0), fav ? theme()->accent : theme()->text_secondary, 0);
+	lv_obj_set_hidden(heart_btn, s->live || !s->path[0]);
+}
+
+static void refresh_track(const playback_snapshot_t *s) {
+	bool loaded = s->loaded;
+	lv_obj_set_hidden(playing_group, !loaded);
+	lv_obj_set_hidden(empty_box, loaded);
+	lv_obj_set_hidden(queue_chip, !loaded || s->live);
+	if (!loaded) {
+		return;
+	}
+
+	int title_h = set_title(s->title[0] ? s->title : tr("saver_unknown_track"));
+	lv_label_set_text(artist_label, s->artist[0] ? s->artist : "");
+	lv_obj_set_hidden(artist_label, !s->artist[0]);
+	refresh_heart(s);
+
+	// The block above the progress bar is anchored at its bottom, so a second
+	// title line pushes it up and the cover gives way -- the controls below
+	// never move.
+	int artist_h = s->artist[0] ? lv_font_get_line_height(&font_ui_22) + 4 : 0;
+	int meta_h = title_h + artist_h;
+	lv_obj_set_height(meta, meta_h);
+	lv_obj_set_y(meta, META_BOTTOM - meta_h);
+	int size = META_BOTTOM - meta_h - 24 - COVER_TOP;
+	set_cover_size(size > COVER_MAX ? COVER_MAX : (size < COVER_MIN ? COVER_MIN : size));
+
+	lv_label_set_text(source_label, s->live ? tr("saver_source_radio")
+										   : (s->spoken ? tr("saver_source_spoken") : tr("saver_source_local")));
+
+	ui_transport_set_jumps(&transport, s->spoken ? s->jump_back : 0, s->spoken ? s->jump_forward : 0);
+	// Skips with nowhere to go are disabled only when there truly is nothing:
+	// the engine decides what happens at the ends of the queue.
+	ui_transport_set_skips(&transport, s->live || s->spoken || s->queue_count > 0);
+	lv_obj_set_hidden(progress.box, s->live);
+}
+
+static void refresh_art(const playback_snapshot_t *s) {
+	if (source == SCREENSAVER_SOURCE_IMAGES && image_pic.pixels) {
+		lv_image_set_src(backdrop_img, &image_pic.dsc);
+		lv_obj_set_hidden(backdrop_img, false);
+		lv_obj_set_hidden(backdrop_dim, false);
+	} else {
+		lv_image_set_src(backdrop_img, NULL);
+		lv_obj_set_hidden(backdrop_img, true);
+		lv_obj_set_hidden(backdrop_dim, true);
+	}
+	ui_cover_set(&cover, s->loaded ? s->cover : NULL);
+	if (cover.placeholder) {
+		lv_image_set_src(cover.placeholder, s->live ? &icon_radio_player : &icon_music_note);
+	}
+}
+
+static void refresh_queue_chip(const playback_snapshot_t *s) {
+	char text[64];
+	snprintf(text, sizeof(text), "%s  ·  %d", tr("saver_queue"), s->queue_count);
+	ui_chip_set_text(queue_chip, text);
+}
+
+static void queue_rebuild(void);
+
+static void refresh_lock(void) {
+	bool controls = !locked;
+	lv_obj_t *targets[] = {transport.prev, transport.play, transport.next, queue_chip, heart_btn};
+	for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
+		// Not clickable rather than disabled: a press then lands on the saver
+		// itself, where the unlock swipe lives.
+		lv_obj_set_clickable(targets[i], controls);
+		lv_obj_set_style_opa(targets[i], controls ? LV_OPA_COVER : LV_OPA_40, 0);
+	}
+	lv_obj_set_hidden(lock_box, !locked);
+	lv_obj_set_hidden(hint, locked);
+}
+
+static void model_cb(const playback_snapshot_t *s, unsigned changes, void *user) {
+	(void)user;
+	if (!screensaver_is_visible()) {
+		return;
+	}
+	if (changes & PLAYBACK_CHANGED_TRACK) {
+		refresh_track(s);
+	}
+	if (changes & (PLAYBACK_CHANGED_TRACK | PLAYBACK_CHANGED_ART)) {
+		refresh_art(s);
+	}
+	if (changes & (PLAYBACK_CHANGED_TRACK | PLAYBACK_CHANGED_STATE)) {
+		ui_transport_set_playing(&transport, s->playing);
+	}
+	if (changes & (PLAYBACK_CHANGED_TRACK | PLAYBACK_CHANGED_POSITION)) {
+		ui_progress_set(&progress, s->position, s->duration);
+	}
+	if (changes & (PLAYBACK_CHANGED_TRACK | PLAYBACK_CHANGED_QUEUE)) {
+		refresh_queue_chip(s);
+		if (ui_sheet_is_open(&queue_sheet)) {
+			queue_rebuild();
+		}
+	}
+}
+
+static void refresh_all(void) {
+	playback_model_kick();
+	const playback_snapshot_t *s = playback_model();
+	refresh_status();
+	refresh_track(s);
+	refresh_art(s);
+	ui_transport_set_playing(&transport, s->playing);
+	ui_progress_set(&progress, s->position, s->duration);
+	refresh_queue_chip(s);
+	refresh_lock();
+}
+
 static void clock_timer_cb(lv_timer_t *timer) {
 	(void)timer;
-
-	// Takes delivery of a decode that landed after the wake had already given
-	// up on it -- a short dark spell, or a slow card. It is only stored, never
-	// swapped in: the picture must not change while it is being looked at.
 	collect_next();
-
-	if (!screensaver_is_visible()) {
-		refresh_clock();
-		return;
-	}
-
-	device_state_t state;
-	device_state_get(&state);
-	const void *cover = player_cover_image();
-
-	const char *now = state.live ? state.metadata.title : state.current_file;
-	if (strcmp(now, shown_file) != 0 || cover != shown_cover) {
-		refresh_content(); // refreshes the clock on its way through
-		return;
-	}
-
-	refresh_clock();
-}
-
-// Puts the prepared picture on screen. Unlike the album source this owns its
-// pixels, so the swap is the careful part: LVGL keeps drawing from the buffer
-// it was given, and freeing the old one while it is still the widget's source
-// is a use-after-free at the next redraw. Off the screen first, then free.
-static void promote_next(void) {
-	if (!next_ready) {
-		return;
-	}
-	lv_image_set_src(cover_img, NULL);
-	lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
-	cover_free(&image_pic);
-	cover_free(&image_strip);
-	image_pic = next_pic;
-	image_strip = next_strip;
-	snprintf(image_file, sizeof(image_file), "%s", next_file);
-
-	memset(&next_pic, 0, sizeof(next_pic));
-	memset(&next_strip, 0, sizeof(next_strip));
-	next_ready = false;
-	next_file[0] = '\0';
-}
-
-// Draws whatever is currently held. Nothing is decoded here.
-static void draw_from_folder(void) {
-	set_strip_height(DEFAULT_STRIP_H);
-
-	if (image_pic.pixels) {
-		lv_image_set_src(cover_img, &image_pic.dsc);
-		// Already built at screen size by cover_load_screensaver_images: no
-		// zoom to apply, and none to leave over from the album source.
-		lv_image_set_scale(cover_img, 256);
-		lv_obj_set_hidden(cover_img, false);
-		lv_obj_set_hidden(cover_placeholder, true);
-	} else {
-		// An empty folder, or a card that is not there. The note in the middle
-		// of a black screen, which is what the album source shows for a track
-		// with no artwork -- the same screen, missing the same thing.
-		lv_image_set_src(cover_img, NULL);
-		lv_obj_set_hidden(cover_img, true);
-		lv_obj_set_hidden(cover_placeholder, false);
-	}
-
-	if (image_strip.pixels) {
-		lv_obj_set_style_bg_image_src(info_strip, &image_strip.dsc, 0);
-		lv_obj_set_style_bg_opa(info_strip, LV_OPA_TRANSP, 0);
-	} else {
-		lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
-		lv_obj_set_style_bg_color(info_strip, lv_color_black(), 0);
-		lv_obj_set_style_bg_opa(info_strip, LV_OPA_60, 0);
+	if (screensaver_is_visible()) {
+		refresh_status();
 	}
 }
 
-// The artwork is the player's own, already decoded for this track: borrowed
-// for as long as the screensaver is up and dropped the moment it goes down,
-// so a track change while it is hidden can never leave a stale pointer here.
-// A picture from the folder is the other way round -- owned here, decoded here
-// and freed here.
-static void refresh_content(void) {
-	device_state_t state;
-	device_state_get(&state);
+// ---------------------------------------------------------------------------
+// The queue sheet
+//
+// The current track and what comes after it, over the screensaver. A tap on a
+// row makes it the playing track and the sheet stays put, the new row
+// highlighted; Close goes back to the controls; Manage queue opens the full
+// editor and comes back here afterwards.
+// ---------------------------------------------------------------------------
 
-	// Recorded before anything is drawn from it, so what the tick above
-	// compares against is exactly what ended up on screen. A live stream has no
-	// file, so the station name stands in; without it every radio would look
-	// identical to the tick and a change of station would never redraw.
-	snprintf(shown_file, sizeof(shown_file), "%s",
-			 state.live ? state.metadata.title : state.current_file);
-
-	// The placeholder behind a missing cover says what kind of thing is
-	// playing: a note for a track, a radio for a stream.
-	if (cover_placeholder) {
-		lv_image_set_src(cover_placeholder, state.live ? &icon_radio_player : &icon_music_note);
+static void queue_row_cb(lv_event_t *e) {
+	queue_row_t *row = lv_event_get_user_data(e);
+	if (row->index >= 0) {
+		playback_cmd_play_index(row->index);
 	}
+}
 
-	if (state.live) {
-		scrolltext_set(title_label, state.metadata.title);
-		scrolltext_set(artist_label, state.metadata.artist);
-	} else if (state.current_file[0]) {
-		const char *slash = strrchr(state.current_file, '/');
-		scrolltext_set(title_label, state.metadata.title[0] ? state.metadata.title
-															: (slash ? slash + 1 : state.current_file));
-		const char *artist = metadata_shown_artist(&state.metadata);
-		scrolltext_set(artist_label, artist);
+static void queue_rebuild(void) {
+	const playback_snapshot_t *s = playback_model();
+	int count = s->queue_count;
+	int current = s->queue_index;
+	queue_shown_revision = s->queue_revision;
+	queue_shown_index = current;
+
+	char sub[96];
+	if (count > 0) {
+		snprintf(sub, sizeof(sub), "%d %s", count, tr(count == 1 ? "saver_track" : "saver_tracks"));
 	} else {
-		scrolltext_set(title_label, "");
-		scrolltext_set(artist_label, "");
+		sub[0] = '\0';
 	}
+	lv_label_set_text(queue_sheet.subtitle, sub);
 
-	// Recorded whatever is being drawn: the tick above compares it to notice a
-	// track change, and in Images mode a track change still has to redraw the
-	// title -- it just must not change the picture.
-	shown_cover = player_cover_image();
+	// From the playing track onwards: what is coming is what this sheet is for.
+	// Re-anchored only when the current track has left the window.
+	if (current >= 0 && (current < queue_first || current >= queue_first + QUEUE_ROWS)) {
+		queue_first = current;
+	}
+	int first = queue_first;
+	int shown = 0;
+	for (int i = 0; i < QUEUE_ROWS; i++) {
+		queue_row_t *row = &queue_rows[i];
+		int index = first + i;
+		char path[512], title[256], artist[256];
+		if (index >= count || !playlist_path_at(index, path, sizeof(path))) {
+			row->index = -1;
+			lv_obj_set_hidden(row->row.row, true);
+			continue;
+		}
+		if (!library_track_names(path, title, sizeof(title), artist, sizeof(artist))) {
+			const char *slash = strrchr(path, '/');
+			snprintf(title, sizeof(title), "%.250s", slash ? slash + 1 : path);
+			char *dot = strrchr(title, '.');
+			if (dot && dot != title) *dot = '\0';
+			artist[0] = '\0';
+		}
+		bool is_current = index == current;
+		char subtitle[300];
+		if (is_current) {
+			snprintf(subtitle, sizeof(subtitle), "%s%s%s", tr(s->playing ? "saver_playing" : "saver_paused"),
+					 artist[0] ? "  ·  " : "", artist);
+		} else {
+			snprintf(subtitle, sizeof(subtitle), "%s", artist);
+		}
+		row->index = index;
+		lv_label_set_text(row->row.title, title);
+		lv_label_set_text(row->row.subtitle, subtitle);
+		ui_row_set_current(&row->row, is_current);
+		lv_obj_set_hidden(row->row.trailing, !is_current);
+		lv_obj_set_hidden(row->row.row, false);
+		shown++;
+	}
+	int rest = count - first - shown;
+	if (rest > 0) {
+		lv_label_set_text_fmt(queue_more, tr("saver_more_in_queue"), rest);
+		lv_obj_set_hidden(queue_more, false);
+	} else {
+		lv_obj_set_hidden(queue_more, true);
+	}
+}
 
-	if (source == SCREENSAVER_SOURCE_IMAGES) {
-		draw_from_folder();
-		refresh_clock();
+static void queue_open_cb(lv_event_t *e) {
+	(void)e;
+	if (locked) {
 		return;
 	}
+	const playback_snapshot_t *s = playback_model();
+	queue_first = s->queue_index < 0 ? 0 : s->queue_index;
+	queue_rebuild();
+	lv_obj_scroll_to_y(queue_sheet.body, 0, LV_ANIM_OFF);
+	ui_sheet_open(&queue_sheet);
+}
 
-	// The strip first: the artwork below is scaled to whatever is left above
-	// it, so its height has to be settled before that sum is done.
-	const lv_image_dsc_t *backdrop = player_backdrop_image();
-	// The player's blurred copy is as tall as whatever shows it, and one
-	// arrangement shows it behind the whole screen: a strip that tall is the
-	// screen, so that one keeps the default height and takes the top of the
-	// picture instead.
-	int strip_from_backdrop = backdrop ? (int)backdrop->header.h : 0;
-	set_strip_height(strip_from_backdrop > 0 && strip_from_backdrop < screen_h ? strip_from_backdrop
-																			  : DEFAULT_STRIP_H);
-
-	const lv_image_dsc_t *cover = shown_cover;
-	if (cover) {
-		lv_image_set_src(cover_img, cover);
-		// Fill the whole area above the strip, cropping the overflow: a
-		// letterboxed cover with black bars would look like a bug, not a
-		// screensaver.
-		int32_t zoom_w = (256 * screen_w) / (int32_t)cover->header.w;
-		int32_t zoom_h = (256 * (screen_h - strip_h)) / (int32_t)cover->header.h;
-		lv_image_set_scale(cover_img, zoom_w > zoom_h ? zoom_w : zoom_h);
-		lv_obj_set_hidden(cover_img, false);
-		lv_obj_set_hidden(cover_placeholder, true);
-	} else {
-		lv_image_set_src(cover_img, NULL);
-		lv_obj_set_hidden(cover_img, true);
-		lv_obj_set_hidden(cover_placeholder, false);
+static void queue_screen_unloaded_cb(lv_event_t *e) {
+	(void)e;
+	if (reshow_after_queue) {
+		reshow_after_queue = false;
+		screensaver_show();
 	}
+}
 
-	if (backdrop) {
-		lv_obj_set_style_bg_image_src(info_strip, backdrop, 0);
-		lv_obj_set_style_bg_opa(info_strip, LV_OPA_TRANSP, 0);
-	} else {
-		// No artwork at all: a plain dark strip carries the text instead.
-		lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
-		lv_obj_set_style_bg_color(info_strip, lv_color_black(), 0);
-		lv_obj_set_style_bg_opa(info_strip, LV_OPA_60, 0);
+static void finish_hide(void);
+
+static void manage_queue_cb(lv_event_t *e) {
+	(void)e;
+	// The full editor, with the screensaver recorded as the caller: leaving the
+	// editor brings the screensaver back rather than whatever was underneath.
+	lv_obj_set_hidden(queue_sheet.scrim, true);
+	// The queue page is built after this one, so the hook goes on at first use.
+	static bool hooked;
+	if (!hooked && queue_screen) {
+		lv_obj_add_event_cb(queue_screen, queue_screen_unloaded_cb, LV_EVENT_SCREEN_UNLOADED, NULL);
+		hooked = true;
 	}
-
-	refresh_clock();
+	reshow_after_queue = true;
+	finish_hide();
+	trackmenu_open_queue();
+	// Opened from here, not from the player: Back pops to the page that was
+	// underneath, and the unload hook above puts the screensaver over it.
+	switcher_set_player_return(NULL);
 }
 
 // ---------------------------------------------------------------------------
 // raising and dismissing
 // ---------------------------------------------------------------------------
 
-static void anim_y_cb(void *obj, int32_t v);
+static void anim_y_cb(void *obj, int32_t v) { lv_obj_set_y((lv_obj_t *)obj, v); }
 
 void screensaver_show(void) {
 	if (!saver || !enabled || screensaver_is_visible()) {
 		return;
 	}
-
 	collect_next();
 	promote_next();
-	refresh_content();
+	locked = touch_lock;
+	lv_obj_set_hidden(queue_sheet.scrim, true);
 	lv_anim_delete(saver, anim_y_cb);
 	lv_obj_set_y(saver, 0);
 	lv_obj_set_hidden(saver, false);
 	lv_obj_move_foreground(saver);
+	refresh_all();
 	lv_timer_resume(clock_timer);
+	dock_sync();
 }
 
-// Everything that has to happen once it is really gone, whether it was
-// dismissed by a tap, by a finished swipe, or by switching the option off.
 static void finish_hide(void) {
 	lv_obj_set_hidden(saver, true);
 	lv_obj_set_y(saver, 0);
 	lv_timer_pause(clock_timer);
-	// Let go of the player's pixels: it frees them at the next track change,
-	// and nothing here may still be pointing at them by then. The picture owned
-	// here goes too -- about a megabyte, and the device is in use again, which
-	// is exactly when that megabyte is worth having back.
-	lv_image_set_src(cover_img, NULL);
-	lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
+	// Let go of the player's pixels and of the picture owned here.
+	ui_cover_set(&cover, NULL);
 	drop_image();
-	// The one being prepared goes too. It is another megabyte, the device is in
-	// use again, and the next screen-off asks for a fresh one anyway.
 	drop_next();
-	power_notify_activity(); // dismissing it counts as using the device
+	power_notify_activity();
+	dock_sync();
 }
 
-static void anim_y_cb(void *obj, int32_t v) { lv_obj_set_y((lv_obj_t *)obj, v); }
-
-// Where the slide currently running is headed. Held explicitly rather than read
-// back from the final coordinate: LVGL can finish an animation a pixel or four
-// short of its end value, which would answer "did it leave?" with a no and
-// leave the screensaver technically visible off-screen forever.
 static bool sliding_out;
 
 static void slide_done_cb(lv_anim_t *a) {
@@ -444,12 +575,10 @@ static void slide_done_cb(lv_anim_t *a) {
 	if (sliding_out) {
 		finish_hide();
 	} else {
-		lv_obj_set_y(saver, 0); // exactly home, whatever the last frame did
+		lv_obj_set_y(saver, 0);
 	}
 }
 
-// Animates the last stretch after the finger lets go: up and away, or back
-// down into place.
 static void slide_to(int y) {
 	lv_anim_delete(saver, anim_y_cb);
 	sliding_out = (y != 0);
@@ -468,23 +597,18 @@ bool screensaver_prepare(void) {
 	if (!saver || !enabled) {
 		return false;
 	}
-	// Called once as the panel goes dark and again as it lights up, and the two
-	// do different work. Going dark is when the next picture is asked for: the
-	// screen is about to be off, the loader thread has it to itself, and nobody
-	// is waiting. Lighting up is when it is collected and swapped in -- no card,
-	// no decode, nothing between the button and the backlight.
 	bool waking = power_screen_is_on();
-
 	if (screensaver_is_visible()) {
 		collect_next();
 		if (waking) {
 			promote_next();
+			// A new wake is a new guard: touch lock comes back on.
+			locked = touch_lock;
 		}
-		refresh_content();
+		refresh_all();
 	} else {
-		screensaver_show(); // collects and promotes on its way through
+		screensaver_show();
 	}
-
 	if (!waking) {
 		request_next();
 	}
@@ -492,28 +616,12 @@ bool screensaver_prepare(void) {
 }
 
 void screensaver_release_artwork(void) {
-	if (!cover_img) {
+	if (!cover.image) {
 		return;
 	}
-	if (source == SCREENSAVER_SOURCE_IMAGES) {
-		// Nothing here is the player's: it can free its artwork without this
-		// screen losing anything, and blanking the picture would put a black
-		// screen up for no reason.
-		return;
-	}
-
-	// Whatever was on screen is gone; the tick above has to see a difference
-	// so it puts the new track's picture up rather than leaving black.
-	shown_cover = NULL;
-	shown_file[0] = '\0';
-	// Whatever happens next, nothing here may still be pointing at the
-	// player's buffers when it frees them.
-	lv_image_set_src(cover_img, NULL);
-	lv_obj_set_hidden(cover_img, true);
-	lv_obj_set_hidden(cover_placeholder, false);
-	lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
-	lv_obj_set_style_bg_color(info_strip, lv_color_black(), 0);
-	lv_obj_set_style_bg_opa(info_strip, LV_OPA_60, 0);
+	// Nothing here may still point at the player's buffers when it frees them;
+	// the model's ART change puts the next cover up.
+	ui_cover_set(&cover, NULL);
 }
 
 void screensaver_hide(void) {
@@ -523,9 +631,25 @@ void screensaver_hide(void) {
 	slide_to(-screen_h);
 }
 
-// The swipe up, following the finger the whole way: the screensaver slides
-// with it, and the release decides whether it carries on off the top or falls
-// back into place. Same feel as the control centre.
+static void open_library_cb(lv_event_t *e) {
+	(void)e;
+	finish_hide();
+	switch_screen(music_screen);
+}
+
+static void heart_cb(lv_event_t *e) {
+	(void)e;
+	const playback_snapshot_t *s = playback_model();
+	if (s->live || !s->path[0]) {
+		return;
+	}
+	library_fav_toggle(s->path, s->title, s->artist);
+	refresh_heart(s);
+}
+
+// The swipe up, following the finger. Unlocked it dismisses past a quarter of
+// the screen; locked, the first deliberate swipe only wakes the controls and
+// the screensaver falls back into place -- that swipe is spent there.
 static void drag_cb(lv_event_t *e) {
 	static lv_point_t start;
 	static bool tracking;
@@ -535,7 +659,6 @@ static void drag_cb(lv_event_t *e) {
 	if (!indev) {
 		return;
 	}
-
 	lv_event_code_t code = lv_event_get_code(e);
 	if (code == LV_EVENT_PRESSED) {
 		lv_indev_get_point(indev, &start);
@@ -547,7 +670,6 @@ static void drag_cb(lv_event_t *e) {
 	if (!tracking) {
 		return;
 	}
-
 	lv_point_t point;
 	lv_indev_get_point(indev, &point);
 	int dy = point.y - start.y;
@@ -555,12 +677,12 @@ static void drag_cb(lv_event_t *e) {
 	if (code == LV_EVENT_PRESSING) {
 		if (!engaged) {
 			if (dy > -DRAG_ENGAGE_PX) {
-				return; // not (yet) an upward drag
+				return;
 			}
 			engaged = true;
 		}
-		// Only upward: dragging down does not pull it off the bottom.
-		lv_obj_set_y(saver, dy < 0 ? dy : 0);
+		int travel = dy < 0 ? dy : 0;
+		lv_obj_set_y(saver, locked ? travel / 3 : travel);
 		return;
 	}
 
@@ -570,32 +692,70 @@ static void drag_cb(lv_event_t *e) {
 			return;
 		}
 		engaged = false;
-		// A quarter of the screen of travel and it goes; short of that it
-		// falls back.
+		if (locked) {
+			if (dy < -screen_h / 6) {
+				locked = false;
+				refresh_lock();
+			}
+			slide_to(0);
+			return;
+		}
 		slide_to(dy < -screen_h / 4 ? -screen_h : 0);
 	}
+}
+
+// ---------------------------------------------------------------------------
+// construction
+// ---------------------------------------------------------------------------
+
+static lv_obj_t *build_lock_box(lv_obj_t *parent) {
+	// On the hint's line, which it replaces while the controls are inert.
+	lv_obj_t *box = ui_box(parent);
+	lv_obj_set_size(box, screen_w, 40);
+	lv_obj_set_pos(box, 0, HINT_Y);
+	lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_style_pad_column(box, 10, 0);
+	lv_obj_t *icon = lv_image_create(box);
+	lv_image_set_src(icon, &icon_lock);
+	lv_obj_add_style(icon, &theme_style_icon, 0);
+	ui_label(box, UI_TEXT_SUPPORT, tr("saver_swipe_to_unlock"));
+	return box;
+}
+
+static void build_queue_sheet(void) {
+	ui_sheet_create(saver, &queue_sheet, 620, tr("saver_up_next"));
+	for (int i = 0; i < QUEUE_ROWS; i++) {
+		queue_rows[i].index = -1;
+		ui_row_create(queue_sheet.body, &queue_rows[i].row, &icon_check, queue_row_cb, &queue_rows[i]);
+		lv_obj_set_hidden(queue_rows[i].row.row, true);
+	}
+	queue_more = ui_label(queue_sheet.body, UI_TEXT_CAPTION, "");
+	lv_obj_set_style_pad_all(queue_more, 16, 0);
+	lv_obj_t *manage = ui_button(queue_sheet.footer, &icon_queue_small, tr("saver_manage_queue"), false,
+								 manage_queue_cb, NULL);
+	lv_obj_set_width(manage, lv_pct(100));
+	lv_obj_set_style_margin_top(manage, 8, 0);
 }
 
 void screensaver_init(gui_config_t *cfg) {
 	screen_w = cfg->screen_width;
 	screen_h = cfg->screen_height;
-	strip_h = DEFAULT_STRIP_H;
 
 	screensaver_set_card_root(cfg->sd_root_path);
-	enabled = config_get_bool("screen", "screensaver", false);
+	// On by default: the playback screensaver is how the R1 is meant to be
+	// woken -- Power, then the controls are already there.
+	enabled = config_get_bool("screen", "screensaver", true);
+	touch_lock = config_get_bool("screen", "touch_lock", false);
 	source = config_get_int("screen", "screensaver_source", SCREENSAVER_SOURCE_ALBUM) == SCREENSAVER_SOURCE_IMAGES
 				 ? SCREENSAVER_SOURCE_IMAGES
 				 : SCREENSAVER_SOURCE_ALBUM;
-	cover_box_h = screen_h - strip_h;
 
 	saver = lv_obj_create(lv_layer_top());
+	lv_obj_remove_style_all(saver);
 	lv_obj_set_size(saver, screen_w, screen_h);
 	lv_obj_set_pos(saver, 0, 0);
-	lv_obj_set_style_bg_color(saver, lv_color_black(), 0);
-	lv_obj_set_style_bg_opa(saver, LV_OPA_COVER, 0);
-	lv_obj_set_style_border_width(saver, 0, 0);
-	lv_obj_set_style_radius(saver, 0, 0);
-	lv_obj_set_style_pad_all(saver, 0, 0);
+	lv_obj_add_style(saver, &theme_style_screen, 0);
 	lv_obj_set_scrollable(saver, false);
 	lv_obj_set_clickable(saver, true);
 	lv_obj_set_hidden(saver, true);
@@ -604,99 +764,88 @@ void screensaver_init(gui_config_t *cfg) {
 	lv_obj_add_event_cb(saver, drag_cb, LV_EVENT_RELEASED, NULL);
 	lv_obj_add_event_cb(saver, drag_cb, LV_EVENT_PRESS_LOST, NULL);
 
-	// The artwork: everything above the strip, centre-cropped to fill it.
-	cover_box = lv_obj_create(saver);
-	lv_obj_set_size(cover_box, screen_w, screen_h - strip_h);
-	lv_obj_set_pos(cover_box, 0, 0);
-	lv_obj_set_style_bg_color(cover_box, lv_color_black(), 0);
-	lv_obj_set_style_bg_opa(cover_box, LV_OPA_COVER, 0);
-	lv_obj_set_style_border_width(cover_box, 0, 0);
-	lv_obj_set_style_radius(cover_box, 0, 0);
-	lv_obj_set_style_pad_all(cover_box, 0, 0);
-	lv_obj_set_style_clip_corner(cover_box, true, 0);
-	lv_obj_set_scrollable(cover_box, false);
-	lv_obj_set_event_bubble(cover_box, true);
-	lv_obj_set_clickable(cover_box, false);
+	backdrop_img = lv_image_create(saver);
+	lv_obj_set_pos(backdrop_img, 0, 0);
+	lv_obj_set_clickable(backdrop_img, false);
+	lv_obj_set_hidden(backdrop_img, true);
+	backdrop_dim = ui_box(saver);
+	lv_obj_set_size(backdrop_dim, screen_w, screen_h);
+	lv_obj_set_style_bg_color(backdrop_dim, lv_color_black(), 0);
+	lv_obj_set_style_bg_opa(backdrop_dim, LV_OPA_60, 0);
+	lv_obj_set_hidden(backdrop_dim, true);
 
-	// Nothing to show for a track with no artwork: the same note the player
-	// puts in the same place, so the screensaver is recognisably the player
-	// with the controls taken away rather than a different screen that has
-	// gone wrong.
-	cover_placeholder = lv_image_create(cover_box);
-	lv_image_set_src(cover_placeholder, &icon_music_note);
-	lv_obj_set_style_image_recolor(cover_placeholder, theme()->text_secondary, 0);
-	lv_obj_set_style_image_recolor_opa(cover_placeholder, LV_OPA_COVER, 0);
-	lv_obj_center(cover_placeholder);
+	// The status line: time and battery, then the date and what is playing.
+	status_time = clocklabel_create(saver, &font_ui_18, 18, &font_ui_14, 14);
+	lv_obj_add_style(status_time, &theme_style_text, 0);
+	lv_obj_set_pos(status_time, UI_MARGIN, 10);
+	status_battery = ui_label(saver, UI_TEXT_SUPPORT, "");
+	lv_obj_align(status_battery, LV_ALIGN_TOP_RIGHT, -UI_MARGIN, 10);
 
-	cover_img = lv_image_create(cover_box);
-	lv_obj_center(cover_img);
-	lv_image_set_inner_align(cover_img, LV_IMAGE_ALIGN_CENTER);
+	date_label = ui_label(saver, UI_TEXT_CAPTION, "");
+	lv_obj_set_pos(date_label, UI_MARGIN, 38);
+	source_label = ui_label(saver, UI_TEXT_CAPTION, "");
+	lv_obj_set_style_text_color(source_label, theme()->accent, 0);
+	lv_obj_align(source_label, LV_ALIGN_TOP_RIGHT, -UI_MARGIN, 38);
 
-	// The blurred block: the same picture the player draws its controls on.
-	info_strip = lv_obj_create(saver);
-	lv_obj_set_size(info_strip, screen_w, strip_h);
-	lv_obj_align(info_strip, LV_ALIGN_BOTTOM_MID, 0, 0);
-	lv_obj_set_style_bg_opa(info_strip, LV_OPA_TRANSP, 0);
-	lv_obj_set_style_border_width(info_strip, 0, 0);
-	lv_obj_set_style_radius(info_strip, 0, 0);
-	lv_obj_set_style_pad_hor(info_strip, cfg->padding + 6, 0);
-	lv_obj_set_style_pad_ver(info_strip, 18, 0);
-	lv_obj_set_style_pad_gap(info_strip, 2, 0);
-	lv_obj_set_scrollable(info_strip, false);
-	lv_obj_set_event_bubble(info_strip, true);
-	lv_obj_set_clickable(info_strip, false);
-	lv_obj_set_flex_flow(info_strip, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_flex_align(info_strip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	playing_group = ui_box(saver);
+	lv_obj_set_size(playing_group, screen_w, screen_h);
 
-	// The blurred backdrop is always the dark treatment, so the text on it is
-	// light in both themes.
-	title_label = lv_label_create(info_strip);
-	lv_obj_set_width(title_label, lv_pct(100));
-	lv_obj_set_style_text_font(title_label, &font_ui_28, 0);
-	lv_obj_set_style_text_color(title_label, lv_color_white(), 0);
-	lv_obj_set_style_text_align(title_label, LV_TEXT_ALIGN_CENTER, 0);
-	scrolltext_apply(title_label);
+	ui_cover_create(playing_group, COVER_MAX, 10, &cover);
+	lv_obj_set_pos(cover.box, (screen_w - COVER_MAX) / 2, COVER_TOP);
 
-	artist_label = lv_label_create(info_strip);
-	lv_obj_set_width(artist_label, lv_pct(100));
-	lv_obj_set_style_text_font(artist_label, &font_ui_22, 0);
-	lv_obj_set_style_text_color(artist_label, lv_color_make(200, 200, 200), 0);
-	lv_obj_set_style_text_align(artist_label, LV_TEXT_ALIGN_CENTER, 0);
-	scrolltext_apply(artist_label);
+	meta = ui_box(playing_group);
+	lv_obj_set_width(meta, screen_w - 2 * UI_MARGIN);
+	lv_obj_set_pos(meta, UI_MARGIN, META_BOTTOM - 80);
+	title_label = ui_label(meta, UI_TEXT_TITLE, "");
+	lv_obj_set_width(title_label, TITLE_W);
+	lv_obj_set_pos(title_label, 0, 0);
+	artist_label = ui_label(meta, UI_TEXT_BODY, "");
+	lv_obj_add_style(artist_label, &theme_style_text_dim, 0);
+	lv_obj_set_width(artist_label, TITLE_W);
+	lv_label_set_long_mode(artist_label, LV_LABEL_LONG_MODE_DOTS);
+	lv_obj_set_align(artist_label, LV_ALIGN_BOTTOM_LEFT);
+	heart_btn = ui_icon_button(meta, &icon_heart_outline, 56, UI_BUTTON_PLAIN, heart_cb, NULL);
+	lv_obj_set_align(heart_btn, LV_ALIGN_BOTTOM_RIGHT);
+	lv_obj_set_style_translate_x(heart_btn, 12, 0);
 
-	// The time, in the largest figures the screen has.
-	clock_label = clocklabel_create(info_strip, &font_ui_72, 72, &font_ui_32, 32);
-	lv_obj_set_style_text_color(clock_label, lv_color_white(), 0);
-	lv_obj_set_style_pad_top(clock_label, 6, 0);
+	ui_progress_create(playing_group, &progress);
+	lv_obj_set_width(progress.box, screen_w - 2 * UI_MARGIN);
+	lv_obj_set_pos(progress.box, UI_MARGIN, PROGRESS_Y);
 
-	// The way out, spelled out: swipe up. A sign, not a button -- tapping it
-	// does nothing, since the screensaver is only dismissed by dragging -- so it
-	// is not clickable and a finger landing on it talks to the saver underneath,
-	// where the drag gesture lives.
-	lv_obj_t *chevron_btn = lv_obj_create(saver);
-	lv_obj_set_size(chevron_btn, 80, 52);
-	lv_obj_align(chevron_btn, LV_ALIGN_BOTTOM_MID, 0, -4);
-	lv_obj_set_style_bg_opa(chevron_btn, LV_OPA_TRANSP, 0);
-	lv_obj_set_style_border_width(chevron_btn, 0, 0);
-	lv_obj_set_style_shadow_width(chevron_btn, 0, 0);
-	lv_obj_set_style_pad_all(chevron_btn, 0, 0);
-	lv_obj_set_clickable(chevron_btn, false);
-	lv_obj_set_scrollable(chevron_btn, false);
+	ui_transport_create(playing_group, &transport);
+	lv_obj_set_pos(transport.row, 0, TRANSPORT_Y);
+	lv_obj_set_width(transport.row, screen_w);
 
-	lv_obj_t *chevron = lv_image_create(chevron_btn);
-	lv_image_set_src(chevron, &icon_chevron_up);
-	lv_obj_set_style_image_recolor(chevron, lv_color_white(), 0);
-	lv_obj_set_style_image_recolor_opa(chevron, LV_OPA_COVER, 0);
-	lv_obj_set_style_image_opa(chevron, LV_OPA_70, 0);
-	lv_obj_center(chevron);
+	queue_chip = ui_chip(saver, &icon_queue_small, tr("saver_queue"), queue_open_cb, NULL);
+	lv_obj_align(queue_chip, LV_ALIGN_TOP_MID, 0, CHIP_Y);
 
-	// One second, not ten: the clock only needs a minute's resolution, but the
-	// same tick is what notices a track change, and a screensaver that shows
-	// the previous song for ten seconds is a screensaver that looks broken.
+	hint = ui_box(saver);
+	lv_obj_set_size(hint, screen_w, 40);
+	lv_obj_set_pos(hint, 0, HINT_Y);
+	lv_obj_set_flex_flow(hint, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(hint, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_t *chev = lv_image_create(hint);
+	lv_image_set_src(chev, &icon_swipe_up);
+	lv_obj_add_style(chev, &theme_style_icon, 0);
+	lv_obj_set_style_image_opa(chev, LV_OPA_60, 0);
+	hint_label = ui_label(hint, UI_TEXT_CAPTION, tr("saver_swipe_to_return"));
+
+	lock_box = build_lock_box(saver);
+	lv_obj_set_hidden(lock_box, true);
+
+	// Nothing loaded: say so, and give the obvious way out. No fictitious
+	// metadata, no skip buttons that cannot do anything.
+	empty_box = ui_empty_state(saver, &icon_music_note, tr("saver_nothing_playing"),
+							   tr("saver_nothing_playing_body"), tr("saver_open_library"), open_library_cb, NULL);
+	lv_obj_set_width(empty_box, screen_w);
+	lv_obj_align(empty_box, LV_ALIGN_CENTER, 0, -40);
+	lv_obj_set_hidden(empty_box, true);
+
+	build_queue_sheet();
+
+	playback_model_subscribe(model_cb, NULL);
+
 	clock_timer = lv_timer_create(clock_timer_cb, 1000, NULL);
 	lv_timer_pause(clock_timer);
-	// It is drawn into the framebuffer before the blank so the next wake opens
-	// on it -- but with the panel off nothing is scanned out, so ticking it
-	// once a second all night buys nothing.
 	power_pause_in_standby(clock_timer);
 }
