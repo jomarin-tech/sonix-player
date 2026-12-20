@@ -361,7 +361,9 @@ static void drop_behind(wave_drop_t *d, double fraction, bool all) {
 		}
 	}
 	if (upto > d->start) {
+#ifdef POSIX_FADV_DONTNEED
 		posix_fadvise(d->fd, d->start, upto - d->start, POSIX_FADV_DONTNEED);
+#endif
 		d->upto = upto;
 	}
 }

@@ -5,20 +5,27 @@
 
 #include "src/gui/shell/gui.h"
 
-// The screensaver: what the panel shows for a moment when it lights back up.
-// The loaded track's artwork fills the screen, and underneath it a strip of
-// the blurred cover carries the title, the artist and the time in large
-// figures. A chevron pointing up says how to get rid of it: swipe up.
+// The playback screensaver: what the panel shows when it lights back up. The
+// cover, title, artist and progress of what is playing, with previous,
+// play/pause and next active at once and a Queue chip that opens the upcoming
+// tracks in a sheet over it. A swipe up returns to the page underneath,
+// unchanged. With nothing loaded it says so and offers the library.
 //
 // The artwork is borrowed from the player, which has already decoded it for
 // the current track -- nothing is decoded here, so a wake stays instant.
 
 void screensaver_init(gui_config_t *cfg);
 
-// Config-backed on/off ("screen"/"screensaver"), set from Settings > Display.
-// Off is the default.
+// Config-backed on/off ("screen"/"screensaver"), set from Settings >
+// Appearance & screen. On is the default.
 void screensaver_set_enabled(bool enabled);
 bool screensaver_get_enabled(void);
+
+// Optional touch lock ("screen"/"touch_lock", off by default). When on, the
+// controls start inert at every wake and a deliberate swipe up enables them;
+// the next swipe dismisses. Independent of the physical-key lock.
+bool screensaver_touch_lock(void);
+void screensaver_set_touch_lock(bool on);
 
 // Where the picture comes from.
 //

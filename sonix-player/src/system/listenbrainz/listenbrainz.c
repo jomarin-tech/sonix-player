@@ -31,6 +31,12 @@
 #define PENDING_MAX 256
 #define FIELD_MAX 256
 
+// Darwin condition variables use the default realtime clock.
+#ifdef MACOS_BUILD
+#define WAIT_CLOCK CLOCK_REALTIME
+#else
+#define WAIT_CLOCK CLOCK_MONOTONIC
+#endif
 #define CLOCK_VALID_AFTER 1577836800LL
 
 #define RETRY_FIRST_SECS 30.0
@@ -946,7 +952,7 @@ static void *worker_main(void *arg) {
 		if (!logout_requested && !login_requested && !more_now) {
 			if (waiting) {
 				struct timespec ts;
-				clock_gettime(CLOCK_MONOTONIC, &ts);
+				clock_gettime(WAIT_CLOCK, &ts);
 				ts.tv_sec += WAIT_POLL_SECS;
 				pthread_cond_timedwait(&wake, &lock, &ts);
 			} else {
@@ -965,7 +971,9 @@ void listenbrainz_init(void) {
 
 	pthread_condattr_t attr;
 	pthread_condattr_init(&attr);
-	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+#ifndef MACOS_BUILD
+	pthread_condattr_setclock(&attr, WAIT_CLOCK);
+#endif
 	pthread_cond_init(&wake, &attr);
 	pthread_condattr_destroy(&attr);
 

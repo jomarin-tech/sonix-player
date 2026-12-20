@@ -1,0 +1,14 @@
+key 2
+wait 500
+play
+wait 600
+key p
+wait 1200
+key p
+wait 1200
+tap 240 714
+wait 800
+shot r1_open.png
+tap 300 395
+wait 900
+shot r2_select.png

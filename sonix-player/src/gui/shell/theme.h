@@ -15,9 +15,29 @@ typedef struct {
 	lv_color_t cover_bg;	   // behind the artwork, when a track has none
 	lv_color_t text_primary;
 	lv_color_t text_secondary;
-	lv_color_t accent;		   // the blue used for active things
+	lv_color_t accent;		   // the colour used for active things
+	lv_color_t on_accent;	   // text and glyphs drawn on an accent fill
+	lv_color_t elevated;	   // sheets and chips raised above a card
+	lv_color_t divider;		   // hairlines between rows
+	lv_color_t quiet;		   // captions, hints, disabled glyphs
 	bool dark;
 } theme_palette_t;
+
+// Design tokens shared by every page (Sonix R1 design reference v1.0). The
+// canvas is 480 x 800; everything is laid out on an 8 px rhythm.
+#define UI_MARGIN 24
+#define UI_UNIT 8
+#define UI_TRANSPORT_TARGET 96 // previous / next hit region
+#define UI_PLAY_TARGET 104	   // play / pause hit region
+#define UI_BUTTON_H 60		   // primary action buttons
+#define UI_ROW_H 76			   // two-line list rows
+#define UI_NAV_H 68			   // bottom navigation bar
+#define UI_MINI_H 68		   // mini-player above it
+#define UI_RADIUS 20		   // cards and tiles
+#define UI_RADIUS_SMALL 14	   // rows, chips
+#define UI_MS_PRESS 80
+#define UI_MS_SHEET 160
+#define UI_MS_ROUTE 180
 
 // Shared styles. Widgets add these instead of setting colours themselves,
 // which is what makes switching themes a one-liner: update the style, LVGL
@@ -38,6 +58,15 @@ extern lv_style_t theme_style_switch_checked; // image_recolor for monochrome ic
 // snapshot -- it keeps whichever accent was live when the page was built, and
 // does not follow a later change.
 extern lv_style_t theme_style_accent_bg;
+
+// Text drawn on top of theme_style_accent_bg: dark ink on the lime accent,
+// white on the olive one. Pair the two instead of hard-coding white.
+extern lv_style_t theme_style_on_accent;
+
+// Raised surfaces -- sheets, chips, the mini-player -- and hairlines.
+extern lv_style_t theme_style_elevated;
+extern lv_style_t theme_style_divider;
+extern lv_style_t theme_style_text_quiet;
 
 // The unfilled part of a slider's track: the secondary text colour at low
 // opacity, which reads as a quiet groove on both palettes.
@@ -71,7 +100,8 @@ bool theme_is_dark(void);
 void theme_toggle(void);
 
 // The accent colour, chosen from a fixed set of presets (Appearance > Accent
-// colour): 0 blue (default), 1 orange, 2 yellow, 3 green, 4 purple, 5 pink.
+// colour): 0 Sonix (default: lime on dark, olive on light), 1 orange,
+// 2 yellow, 3 green, 4 purple, 5 pink.
 // Applies to both dark and light palettes, persists in the config.
 #define THEME_ACCENT_COUNT 6
 lv_color_t theme_accent_preset(int index);

@@ -1,0 +1,18 @@
+key 2
+wait 400
+play
+wait 500
+key p
+wait 1200
+key p
+wait 1200
+tap 240 714
+wait 700
+tap 240 750
+wait 1000
+tap 43 87
+wait 1000
+shot m1_back_to_saver.png
+drag 240 300 240 40
+wait 900
+shot m2_dismissed.png

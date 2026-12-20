@@ -1,4 +1,5 @@
 #include "keyboard.h"
+#include "src/gui/shell/dock.h"
 
 #include "src/gui/shell/popover.h"
 #include "src/system/input/jpdict.h"
@@ -1620,12 +1621,30 @@ static void kb_japanese_ensure(keyboard_t *kb) {
 	kb_build_japanese(kb);
 }
 
+// Every keyboard made, for keyboard_visible_on(). Keyboards live as long as
+// the pages that own them, which is the life of the interface.
+static keyboard_t *all_keyboards[32];
+static int all_keyboard_count;
+
+bool keyboard_visible_on(lv_obj_t *screen) {
+	for (int i = 0; i < all_keyboard_count; i++) {
+		keyboard_t *kb = all_keyboards[i];
+		if (keyboard_is_visible(kb) && lv_obj_get_screen(kb->tray) == screen) {
+			return true;
+		}
+	}
+	return false;
+}
+
 keyboard_t *keyboard_create(lv_obj_t *parent, int width, int height, lv_obj_t *field,
 							const lv_image_dsc_t *accept_icon, const char *accept_text, lv_event_cb_t on_accept,
 							void *user) {
 	keyboard_t *kb = calloc(1, sizeof(*kb));
 	if (!kb) {
 		return NULL;
+	}
+	if (all_keyboard_count < (int)(sizeof(all_keyboards) / sizeof(all_keyboards[0]))) {
+		all_keyboards[all_keyboard_count++] = kb;
 	}
 	kb->field = field;
 	kb->host = parent;
@@ -1879,6 +1898,7 @@ void keyboard_set_visible(keyboard_t *kb, bool visible) {
 		kb_preview_hide(kb);
 		kb_variants_close(kb);
 	}
+	dock_sync();
 }
 
 bool keyboard_is_visible(keyboard_t *kb) { return kb && kb->tray && !lv_obj_is_hidden(kb->tray); }

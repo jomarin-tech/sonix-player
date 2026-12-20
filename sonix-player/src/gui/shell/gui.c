@@ -2,12 +2,18 @@
 
 #include <pthread.h>
 #include <stdint.h>
+#ifdef MACOS_BUILD
+#include <fcntl.h>
+#else
 #include <sys/eventfd.h>
+#endif
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "src/gui/shell/playback_model.h"
+#include "src/gui/shell/dock.h"
 #include "src/gui/library/browser.h"
 #include "src/gui/nowplaying/coverflow.h"
 #include "src/gui/settings/ccsettings.h"
@@ -139,8 +145,8 @@ static lv_timer_t *post_timer;
 // The doorbell
 // ---------------------------------------------------------------------------
 //
-// The poster rings rather than the drainer polling. gui_post() writes a byte to
-// an eventfd after enqueuing, and the main loop waits on that descriptor with
+// The poster rings rather than the drainer polling. gui_post() signals an eventfd
+// (a pipe on macOS) after enqueueing. The main loop waits on its read side with
 // poll() instead of sleeping with usleep(). An idle queue wakes nobody; a filled
 // queue wakes the loop at once, so posted work runs as soon as poll() returns.
 //
@@ -158,6 +164,27 @@ static lv_timer_t *post_timer;
 #define POST_TIMER_FALLBACK_MS 30
 
 static int post_wake_fd = -1;
+static int post_signal_fd = -1;
+
+static void post_wake_init(void) {
+#ifdef MACOS_BUILD
+	// poll() watches the read end. Full pipes already have a pending wakeup.
+	int pair[2];
+	if (pipe(pair) != 0) return;
+	for (int i = 0; i < 2; i++) {
+		if (fcntl(pair[i], F_SETFL, O_NONBLOCK) < 0 || fcntl(pair[i], F_SETFD, FD_CLOEXEC) < 0) {
+			close(pair[0]);
+			close(pair[1]);
+			return;
+		}
+	}
+	post_wake_fd = pair[0];
+	post_signal_fd = pair[1];
+#else
+	post_signal_fd = post_wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+	if (post_wake_fd < 0) perror("gui: eventfd");
+#endif
+}
 
 int gui_post_wake_fd(void) { return post_wake_fd; }
 
@@ -188,12 +215,12 @@ bool gui_post(void (*cb)(void *), void *user) {
 	}
 	pthread_mutex_unlock(&post_lock);
 
-	// Outside the lock: the write is one byte to a non-blocking eventfd, but a
+	// Outside the lock: the write is nonblocking, but a
 	// poster must not hold the lock a moment longer than needed -- it is almost
 	// always a thread that has just finished a long job the GUI may want at once.
-	if (queued && post_wake_fd >= 0) {
+	if (queued && post_signal_fd >= 0) {
 		uint64_t one = 1;
-		ssize_t ignored = write(post_wake_fd, &one, sizeof(one));
+		ssize_t ignored = write(post_signal_fd, &one, sizeof(one));
 		(void)ignored;
 	}
 	return queued;
@@ -202,11 +229,15 @@ bool gui_post(void (*cb)(void *), void *user) {
 static void post_drain_cb(lv_timer_t *timer) {
 	(void)timer;
 
-	// Reading the eventfd clears its counter. It happens here rather than in the
+	// Clear pending wakeups here rather than in the
 	// main loop so it also applies when the safety-net timer did the waking, and
 	// the queue is drained exactly once either way.
 	if (post_wake_fd >= 0) {
+#ifdef MACOS_BUILD
+		uint64_t drained[GUI_POST_MAX];
+#else
 		uint64_t drained;
+#endif
 		ssize_t ignored = read(post_wake_fd, &drained, sizeof(drained));
 		(void)ignored;
 	}
@@ -550,6 +581,8 @@ static void key_async_cb(void *user_data) {
 		player_key_prev();
 		break;
 	}
+	// Every visible surface follows a side-key press at once, not at the tick.
+	playback_model_kick();
 }
 
 // gui_post, not lv_async_call: this arrives from the AVRCP reader thread that
@@ -696,6 +729,8 @@ void gui_init(gui_config_t *cfg) {
 	filespage_init(cfg);
 	streaming_init(cfg);
 
+	// Under the player sheet on the top layer, so the sheet slides over it.
+	dock_init(cfg);
 	player_init(cfg);
 
 	browser_init(cfg);
@@ -780,7 +815,22 @@ void gui_init(gui_config_t *cfg) {
 	// player tells it to let go of the artwork before freeing it, because a
 	// track can change while the screensaver sits behind a blanked panel.
 	power_set_wake_hook(screensaver_prepare);
-	player_set_cover_release_cb(screensaver_release_artwork);
+	// One presentation of what is playing, for every surface that shows it.
+	// The player's single cover-release hook is fanned out by the model.
+	playback_model_init();
+	playback_model_on_cover_release(screensaver_release_artwork);
+
+	// The browsing pages the dock belongs to, by tab.
+	dock_allow(main_menu_screen, DOCK_TAB_HOME);
+	dock_allow(music_screen, DOCK_TAB_LIBRARY);
+	dock_allow(medialist_screen, DOCK_TAB_LIBRARY);
+	dock_allow(medialist_tracks_screen, DOCK_TAB_LIBRARY);
+	dock_allow(medialist_albums_screen, DOCK_TAB_LIBRARY);
+	dock_allow(browser_screen, DOCK_TAB_LIBRARY);
+	dock_allow(playlistpage_screen, DOCK_TAB_LIBRARY);
+	dock_allow(search_screen, DOCK_TAB_LIBRARY);
+	dock_allow(settings_screen, DOCK_TAB_SETTINGS);
+	dock_sync();
 
 	// The notice card: the interface's card style, wrapping, and only as tall
 	// as what it has to say.
@@ -829,12 +879,7 @@ void gui_init(gui_config_t *cfg) {
 	// bridge. See POST_TIMER_MS: with the doorbell the timer is only a safety
 	// net and can run slow; without it, it has to go back to polling
 	// thirty-three times a second.
-	//
-	// EFD_NONBLOCK because neither poster nor drainer can afford to block here.
-	post_wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-	if (post_wake_fd < 0) {
-		perror("gui: eventfd");
-	}
+	post_wake_init();
 	post_timer = lv_timer_create(post_drain_cb, post_wake_fd >= 0 ? POST_TIMER_MS : POST_TIMER_FALLBACK_MS, NULL);
 
 	// The other kind of notice: the one that stays until it is over.

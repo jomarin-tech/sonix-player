@@ -1,0 +1,10 @@
+key 2
+wait 400
+play
+wait 400
+key 3
+wait 900
+shot np1.png
+pause
+wait 400
+shot np2_paused.png

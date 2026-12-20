@@ -1,6 +1,7 @@
 #include "toast.h"
 
 #include "src/gui/fonts/fonts.h"
+#include "src/gui/shell/dock.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/spinner.h"
 #include "src/gui/shell/theme.h"
@@ -227,3 +228,101 @@ void toast_busy_dismissable(const char *text) {
 }
 
 bool toast_busy_showing(void) { return busy_spinner != NULL; }
+
+// --- The undo bar ------------------------------------------------------------
+
+#define SNACK_MS 5000
+
+static lv_obj_t *snack;
+static lv_obj_t *snack_label;
+static lv_obj_t *snack_button_label;
+static lv_timer_t *snack_timer;
+static toast_action_cb_t snack_action;
+static void *snack_user;
+
+static void snack_hide(void) {
+	snack_action = NULL;
+	snack_user = NULL;
+	if (snack) {
+		lv_obj_set_hidden(snack, true);
+	}
+	if (snack_timer) {
+		lv_timer_pause(snack_timer);
+	}
+}
+
+static void snack_timer_cb(lv_timer_t *timer) {
+	(void)timer;
+	snack_hide();
+}
+
+static void snack_button_cb(lv_event_t *e) {
+	(void)e;
+	toast_action_cb_t action = snack_action;
+	void *user = snack_user;
+	snack_hide();
+	if (action) {
+		action(user);
+	}
+}
+
+static void snack_build(void) {
+	snack = lv_obj_create(lv_layer_top());
+	lv_obj_remove_style_all(snack);
+	lv_obj_set_size(snack, lv_pct(100), LV_SIZE_CONTENT);
+	lv_obj_set_style_pad_hor(snack, UI_MARGIN, 0);
+	lv_obj_set_scrollable(snack, false);
+
+	lv_obj_t *bar = lv_obj_create(snack);
+	lv_obj_remove_style_all(bar);
+	lv_obj_set_size(bar, lv_pct(100), 64);
+	lv_obj_add_style(bar, &theme_style_elevated, 0);
+	lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+	lv_obj_set_style_radius(bar, UI_RADIUS_SMALL, 0);
+	lv_obj_set_style_pad_left(bar, 20, 0);
+	lv_obj_set_style_pad_right(bar, 6, 0);
+	lv_obj_set_scrollable(bar, false);
+	lv_obj_set_clickable(bar, true);
+	lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+	snack_label = lv_label_create(bar);
+	lv_obj_add_style(snack_label, &theme_style_text, 0);
+	lv_obj_set_style_text_font(snack_label, &font_ui_20, 0);
+	lv_label_set_long_mode(snack_label, LV_LABEL_LONG_DOT);
+	lv_obj_set_flex_grow(snack_label, 1);
+
+	lv_obj_t *button = lv_obj_create(bar);
+	lv_obj_remove_style_all(button);
+	lv_obj_set_size(button, LV_SIZE_CONTENT, 52);
+	lv_obj_set_style_pad_hor(button, 16, 0);
+	lv_obj_set_style_radius(button, 26, 0);
+	lv_obj_add_style(button, &theme_style_card_pressed, LV_STATE_PRESSED);
+	lv_obj_set_clickable(button, true);
+	lv_obj_add_event_cb(button, snack_button_cb, LV_EVENT_CLICKED, NULL);
+	snack_button_label = lv_label_create(button);
+	lv_obj_center(snack_button_label);
+	lv_obj_set_style_text_color(snack_button_label, theme()->accent, 0);
+	lv_obj_set_style_text_font(snack_button_label, &font_ui_20_bold, 0);
+
+	snack_timer = lv_timer_create(snack_timer_cb, SNACK_MS, NULL);
+	lv_timer_pause(snack_timer);
+}
+
+void toast_undo(const char *text, toast_action_cb_t action, void *user) {
+	if (!snack) {
+		snack_build();
+	}
+	snack_action = action;
+	snack_user = user;
+	lv_label_set_text(snack_label, text ? tr(text) : "");
+	lv_label_set_text(snack_button_label, tr("action_undo"));
+	lv_obj_set_style_text_color(snack_button_label, theme()->accent, 0);
+	// Above the dock when it is up, otherwise near the bottom edge.
+	int32_t lift = dock_height();
+	lv_obj_align(snack, LV_ALIGN_BOTTOM_MID, 0, -(lift > 0 ? lift + 8 : UI_MARGIN));
+	lv_obj_set_hidden(snack, false);
+	lv_obj_move_foreground(snack);
+	lv_timer_reset(snack_timer);
+	lv_timer_resume(snack_timer);
+}

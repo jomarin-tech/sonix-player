@@ -8,7 +8,9 @@
 #include "src/system/core/utils.h"
 #include "src/system/device/sysinfo.h"
 
+#ifndef MACOS_BUILD
 #include <alsa/asoundlib.h>
+#endif
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -17,7 +19,11 @@
 #include <unistd.h>
 
 static long current_volume;
+#ifdef MACOS_BUILD
+static _Atomic int current_percent = 50;
+#else
 static int current_percent = 50;
+#endif
 static long current_output = -1; // last value written to "Output Port Switch"
 
 // ---------------------------------------------------------------------------
@@ -225,6 +231,9 @@ long alsa_volume_gain_db100(int percent) {
 // this hardware), and whether the "SPDIF Output" control the stock binary
 // writes is registered.
 void alsa_list_controls(char *out, size_t out_size) {
+#ifdef MACOS_BUILD
+	if (out && out_size) snprintf(out, out_size, "Simulated R1 controls");
+#else
 	snd_ctl_t *ctl;
 	snd_ctl_elem_list_t *list;
 
@@ -294,6 +303,7 @@ void alsa_list_controls(char *out, size_t out_size) {
 
 	snd_ctl_elem_list_free_space(list);
 	snd_ctl_close(ctl);
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -338,6 +348,10 @@ void alsa_wait_output_reinit(void) {
 }
 
 int alsa_set_control(const char *name, long value) {
+#ifdef MACOS_BUILD
+	// Keep the player's volume profiles and filters in memory, without a mixer.
+	return 0;
+#else
 	snd_ctl_t *ctl;
 	snd_ctl_elem_id_t *id;
 	snd_ctl_elem_value_t *elem;
@@ -363,6 +377,7 @@ int alsa_set_control(const char *name, long value) {
 
 	snd_ctl_close(ctl);
 	return err;
+#endif
 }
 
 // Returns a valid value for ALSA "Output Port Switch" based on what is plugged

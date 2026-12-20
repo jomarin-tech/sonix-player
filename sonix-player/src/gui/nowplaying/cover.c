@@ -109,6 +109,10 @@ static void raw_free(raw_image_t *img) {
 #define DECODE_BUDGET_RESERVE_BYTES 0
 #endif
 
+#ifdef MACOS_BUILD
+// macOS has no /proc/meminfo. Use the desktop decode cap for large covers.
+static size_t decode_budget_bytes(void) { return DECODE_BUDGET_MAX_BYTES; }
+#else
 static size_t read_mem_available(void) {
 	FILE *f = fopen("/proc/meminfo", "r");
 	if (!f) {
@@ -145,6 +149,7 @@ static size_t decode_budget_bytes(void) {
 
 	return budget;
 }
+#endif
 
 // Peak bytes per source pixel while stb_image decodes a PNG: four channels out,
 // plus the filtered scanline buffer. JPEGs need no estimate: the plane decoder
@@ -2018,8 +2023,12 @@ void cover_set_cache_dir(const char *sd_root) {
 	if (!ok) {
 		printf("cover: thumbnail cache disabled\n");
 	}
+#ifdef MACOS_BUILD
+	fprintf(stderr, "cover: decode budget %zu KB\n", decode_budget_bytes() / 1024);
+#else
 	fprintf(stderr, "cover: %zu KB free, decode budget %zu KB\n", read_mem_available() / 1024,
 			decode_budget_bytes() / 1024);
+#endif
 }
 
 // FNV-1a. The cache key has to change when the source does, so the file's size

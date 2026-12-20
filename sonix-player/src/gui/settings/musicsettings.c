@@ -1438,44 +1438,6 @@ static void coverflow_cb(lv_event_t *e) {
 	coverflow_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
-static lv_obj_t *cover_accent_switch;
-
-static void cover_accent_cb(lv_event_t *e) {
-	player_cover_accent_set(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-
-// ---------------------------------------------------------------------------
-// Which of the two arrangements the now-playing page uses
-//
-// Here and not under Appearance, where everything applies to the whole
-// interface: this applies to the music on the card and to nothing else -- not
-// to a radio station, not to a stream from a phone, not to an audiobook.
-//
-// The page owns the setting; this stores it and asks the page to decide again.
-// ---------------------------------------------------------------------------
-
-static lv_obj_t *layout_standard_pill;
-static lv_obj_t *layout_alternative_pill;
-static lv_obj_t *layout_studio_pill;
-
-static void layout_refresh(void) {
-	if (!layout_standard_pill) {
-		return;
-	}
-	player_layout_t chosen = player_layout_get();
-	settingsrow_pill_active(layout_standard_pill, chosen == PLAYER_LAYOUT_STANDARD);
-	settingsrow_pill_active(layout_alternative_pill, chosen == PLAYER_LAYOUT_ALTERNATIVE);
-	settingsrow_pill_active(layout_studio_pill, chosen == PLAYER_LAYOUT_STUDIO);
-}
-
-static void layout_pick_cb(lv_event_t *e) {
-	if (player_sheet_drag_active() || switcher_back_drag_active()) {
-		return;
-	}
-	player_layout_set((player_layout_t)(intptr_t)lv_event_get_user_data(e));
-	layout_refresh();
-}
-
 // ---------------------------------------------------------------------------
 // Library
 //
@@ -1577,32 +1539,8 @@ static void build_nowplaying_page(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(nowplaying_screen, cfg, "musicsettings_now_playing");
 	settingsrow_title_corner_slots(settingsrow_page_title(nowplaying_screen), cfg, 0);
 
-	// How the now-playing page is arranged.
-	lv_obj_t *layout_pills = NULL;
-	settingsrow_pills(container, "musicsettings_player_layout", &layout_pills);
-	layout_standard_pill =
-		settingsrow_pill(layout_pills, "musicsettings_layout_standard", PLAYER_LAYOUT_STANDARD, layout_pick_cb);
-	layout_alternative_pill =
-		settingsrow_pill(layout_pills, "musicsettings_layout_alternative", PLAYER_LAYOUT_ALTERNATIVE, layout_pick_cb);
-	layout_studio_pill =
-		settingsrow_pill(layout_pills, "musicsettings_layout_studio", PLAYER_LAYOUT_STUDIO, layout_pick_cb);
-
-	layout_refresh();
-	theme_register_refresh(layout_refresh);
-
-	// Said here rather than left to be discovered: the Waveform arrangement is
-	// built out of a file on the card -- the shape of the track, the sleeve it
-	// takes its colour from, the tags in the pill -- so a radio station, a
-	// stream from a phone and an audiobook all get the standard one whatever
-	// this says. Studio asks for less and takes all of them.
-	option_note(container, "musicsettings_local_only_note");
-
-	// The sleeve's colour as the accent of the other two arrangements too.
-	settingsrow_toggle(container, "musicsettings_cover_accent", &cover_accent_switch, cover_accent_cb);
-	option_note(container, "musicsettings_cover_accent_note");
-	if (player_cover_accent()) {
-		lv_obj_add_state(cover_accent_switch, LV_STATE_CHECKED);
-	}
+	// One arrangement in the R1 design, its colours from the theme: the old
+	// arrangement pills and the sleeve-colour switch are gone with it.
 
 	// Whose name goes under the title on the now-playing page, in the control
 	// centre and on the screensaver: the album's artist, as the record is
@@ -1898,13 +1836,27 @@ static void musicsettings_loaded_cb(lv_event_t *e) {
 	rg_refresh();
 }
 
+static lv_obj_t *section_heads[MUSICSETTINGS_SECTION_COUNT];
+
+void musicsettings_open_section(musicsettings_section_t section) {
+	switch_screen(musicsettings_screen);
+	if (section < 0 || section >= MUSICSETTINGS_SECTION_COUNT || !section_heads[section]) {
+		return;
+	}
+	lv_obj_t *head = section_heads[section];
+	lv_obj_t *list = lv_obj_get_parent(head);
+	lv_obj_update_layout(list);
+	// The heading at the top of the list, not merely somewhere in view.
+	lv_obj_scroll_to_y(list, lv_obj_get_y(head) - lv_obj_get_style_pad_top(list, 0), LV_ANIM_OFF);
+}
+
 void musicsettings_init(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(musicsettings_screen, cfg, "music");
 
 	// In groups: the library, what playback does around a track, the sound from
 	// the engine's gains to the effects, the volume, and the DAC's own switches
 	// at the end.
-	settingsrow_heading(container, "musicsettings_section_library");
+	section_heads[MUSICSETTINGS_SECTION_LIBRARY] = settingsrow_heading(container, "musicsettings_section_library");
 	artistexceptions_init(cfg, organize_touched);
 	build_scan_page(cfg);
 	settingsrow_add(container, "musicsettings_scan_options", NULL, switch_screen_cb, scan_screen);
@@ -1921,14 +1873,14 @@ void musicsettings_init(gui_config_t *cfg) {
 	listenbrainzsettings_init(cfg);
 	settingsrow_add(container, "listenbrainz", NULL, switch_screen_cb, listenbrainzsettings_screen());
 
-	settingsrow_heading(container, "musicsettings_section_playback");
+	section_heads[MUSICSETTINGS_SECTION_PLAYBACK] = settingsrow_heading(container, "musicsettings_section_playback");
 	build_playback_page(cfg);
 	settingsrow_add(container, "musicsettings_playback_queue", NULL, switch_screen_cb, playback_screen);
 
 	build_fade_page(cfg);
 	fade_row = settingsrow_add(container, "musicsettings_crossfade_gapless", NULL, switch_screen_cb, fade_screen);
 
-	settingsrow_heading(container, "musicsettings_section_sound");
+	section_heads[MUSICSETTINGS_SECTION_SOUND] = settingsrow_heading(container, "musicsettings_section_sound");
 	// First: while it is on, nothing under it acts on the sound.
 	settingsrow_toggle(container, "musicsettings_bit_perfect", &bit_perfect_switch, bit_perfect_toggle_cb);
 	bool bit_perfect_on = config_get_int("audio", "bit_perfect", 0) != 0;
@@ -1969,11 +1921,11 @@ void musicsettings_init(gui_config_t *cfg) {
 	build_balance_page(cfg);
 	balance_row = settingsrow_add(container, "musicsettings_balance_mono", NULL, switch_screen_cb, balance_screen);
 
-	settingsrow_heading(container, "musicsettings_section_volume");
+	section_heads[MUSICSETTINGS_SECTION_VOLUME] = settingsrow_heading(container, "musicsettings_section_volume");
 	build_volume_limit_page(cfg);
 	vlimit_row = settingsrow_add(container, "musicsettings_volume_limit", NULL, switch_screen_cb, vlimit_screen);
 
-	settingsrow_heading(container, "musicsettings_section_dac");
+	section_heads[MUSICSETTINGS_SECTION_DAC] = settingsrow_heading(container, "musicsettings_section_dac");
 	// The gain step: off = low gain (the stock default), on = +6 dB.
 	settingsrow_toggle(container, "musicsettings_high_gain", &gain_switch, gain_toggle_cb);
 	if (config_get_int("audio", "high_gain", 0)) {

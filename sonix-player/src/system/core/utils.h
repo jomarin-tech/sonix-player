@@ -111,6 +111,9 @@ bool thread_stack_bounds(uintptr_t *low, uintptr_t *high);
 // The arithmetic here is done in 64 bits and normalised afterwards.
 void deadline_in_ms(struct timespec *out, unsigned int ms);
 
+// Ask the allocator to release unused pages after freeing large caches.
+void heap_trim(void);
+
 // How many bytes the C heap has handed out and not had back, and how many it
 // holds from the system in total.
 //
