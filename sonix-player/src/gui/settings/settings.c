@@ -48,11 +48,6 @@ static void touch_lock_toggle_cb(lv_event_t *e) {
 	screensaver_set_touch_lock(lv_obj_has_state(sw, LV_STATE_CHECKED));
 }
 
-static void clock_clicked_cb(lv_event_t *e) {
-	(void)e;
-	timeset_show();
-}
-
 // In-line remote keys on the headphone cable: play/pause and the two skips.
 // Under More, since it is touched when headphones change, not daily.
 static lv_obj_t *headset_switch;
@@ -725,6 +720,7 @@ static void index_row(lv_obj_t *parent, const group_t *group, lv_obj_t *target) 
 
 void settings_init(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(settings_screen, cfg, "settings");
+	settingsrow_title_as_root(settingsrow_page_title(settings_screen), cfg, 0);
 	dock_reserve(container);
 
 	build_screen_page(cfg);

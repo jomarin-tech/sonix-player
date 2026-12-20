@@ -41,6 +41,19 @@ def prepare(runtime, demo=False):
     return env
 
 
+def add_playlist_folders(card):
+    """Two folder playlists made of links to the demo album's files."""
+    album = card / "Music/Sonix Demo"
+    lists = {"Evening": ["03 Daybreak.wav", "01 Afterglow.flac"], "Road Trip": ["02 Low Tide.mp3"]}
+    for name, files in lists.items():
+        folder = card / "Playlists" / name
+        folder.mkdir(parents=True, exist_ok=True)
+        for index, file in enumerate(files, 1):
+            target = folder / f"{index:02} {file[3:]}"
+            if not target.exists():
+                os.link(album / file, target)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
@@ -48,6 +61,8 @@ def main():
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--tour", type=Path, help="run a scripted tour and copy its screenshots to --out")
     parser.add_argument("--out", type=Path, default=Path("build_macos/tour"))
+    parser.add_argument("--playlist-folders", action="store_true",
+                        help="with --tour: add a Playlists folder of folder playlists to the demo card")
     parser.add_argument("--coreaudio", action="store_true", help="exercise Core Audio with muted samples in smoke mode")
     args = parser.parse_args()
     binary = args.binary.resolve()
@@ -57,6 +72,8 @@ def main():
         with tempfile.TemporaryDirectory(dir=binary.parent) as temp:
             runtime = Path(temp)
             env = prepare(runtime, demo=True)
+            if args.playlist_folders:
+                add_playlist_folders(runtime / "sdcard")
             env["SDL_AUDIODRIVER"] = "disk"
             env["SDL_DISKAUDIOFILE"] = str(runtime / "output.pcm")
             env.setdefault("SDL_VIDEODRIVER", "dummy")
