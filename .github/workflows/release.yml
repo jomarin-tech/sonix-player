@@ -148,13 +148,73 @@ jobs:
             build-essential git pkg-config wget texinfo bison flex \
             automake autoconf libtool libtool-bin xz-utils bzip2 patch \
             libgmp-dev libmpfr-dev libmpc-dev \
+            gettext gtk-doc-tools libglib2.0-dev-bin libglib2.0-bin \
             p7zip-full squashfs-tools genisoimage
+          # gtk-doc-tools: GLib 2.46's configure.ac calls GTK_DOC_CHECK, and
+          # the toolchain script regenerates it. libglib2.0-*-bin: cross-
+          # building GLib needs glib-genmarshal, glib-compile-resources and
+          # glib-compile-schemas on the build machine.
 
-      - name: Cache the MIPS toolchain
-        uses: actions/cache@v4
+      # The toolchain (gcc, binutils, glibc, then ALSA, libffi, zlib, GLib,
+      # expat, D-Bus for the target) takes most of an hour. A finished one is
+      # cached as soon as it is built, whatever happens after. A run that
+      # fails partway saves what it got, and the next run starts again at the
+      # step that failed instead of at gcc.
+      - name: Restore the MIPS toolchain
+        id: toolchain-cache
+        uses: actions/cache/restore@v4
         with:
           path: sonix-player/rockbox-toolchain
           key: rockbox-toolchain-${{ runner.os }}-${{ hashFiles('sonix-player/rockboxdev/**') }}
+
+      - name: Restore a half-built toolchain
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: sonix-player/rockbox-toolchain
+          key: rockbox-partial-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: rockbox-partial-${{ runner.os }}-
+
+      - name: Build the MIPS toolchain
+        id: toolchain
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        working-directory: sonix-player
+        run: |
+          set -o pipefail
+          restart="$(cat rockbox-toolchain/.failed-step 2>/dev/null || true)"
+          if [ -n "$restart" ]; then
+            echo "::notice::Resuming the toolchain at step '$restart'."
+          fi
+          if RBDEV_RESTART="$restart" ./rockboxdev/rockboxdev.sh 2>&1 | tee rbdev.out; then
+            rm -f rockbox-toolchain/.failed-step
+            exit 0
+          fi
+          step="$(sed -n "s/^ROCKBOXDEV: Starting step '\(.*\)'.*/\1/p" rbdev.out | tail -1)"
+          # Before the first step (a download): start from the beginning.
+          if [ -n "$step" ]; then
+            mkdir -p rockbox-toolchain && echo "$step" > rockbox-toolchain/.failed-step
+          fi
+          # The failed step's log is the newest.
+          log="$(ls -t tmp/rbdev-build/build-*.log 2>/dev/null | head -1)"
+          if [ -n "$log" ]; then
+            echo "--- $log (last 150 lines) ---"; tail -n 150 "$log"
+          fi
+          echo "::error::The toolchain stopped at step '${step:-download}'; its log is above."
+          exit 1
+
+      - name: Save the MIPS toolchain
+        if: steps.toolchain.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: sonix-player/rockbox-toolchain
+          key: rockbox-toolchain-${{ runner.os }}-${{ hashFiles('sonix-player/rockboxdev/**') }}
+
+      - name: Save the half-built toolchain
+        if: failure() && steps.toolchain.outcome == 'failure'
+        uses: actions/cache/save@v4
+        with:
+          path: sonix-player/rockbox-toolchain
+          key: rockbox-partial-${{ runner.os }}-${{ github.run_id }}
 
       - name: Cache the cross-built libraries
         uses: actions/cache@v4
@@ -182,7 +242,14 @@ jobs:
 
       - name: Build the player
         working-directory: sonix-player
-        run: make target -j"$(nproc)"
+        run: |
+          make target -j"$(nproc)" || {
+            for log in */config.log; do
+              [ -f "$log" ] || continue
+              echo "::group::$log (last 60 lines)"; tail -n 60 "$log"; echo "::endgroup::"
+            done
+            exit 1
+          }
 
       - name: Pack the images
         run: |
