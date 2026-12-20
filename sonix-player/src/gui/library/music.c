@@ -410,7 +410,7 @@ void music_init(gui_config_t *cfg) {
 	pulldown_set_enabled(music_pull_to_check());
 
 	// Two buttons in the corner, so the heading has to be told to clear them.
-	settingsrow_title_corner_slots(settingsrow_title(music_screen, cfg, "dock_library"), cfg, 2);
+	settingsrow_title_as_root(settingsrow_title(music_screen, cfg, "dock_library"), cfg, 2);
 
 	lv_obj_t *settings_btn = corner_button(cfg, 0, &icon_music_settings);
 	lv_obj_add_event_cb(settings_btn, switch_screen_cb, LV_EVENT_CLICKED, musicsettings_screen);

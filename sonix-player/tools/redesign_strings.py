@@ -77,6 +77,8 @@ STRINGS = {
     "settings_group_connectivity_desc": "Wi-Fi, Bluetooth, transfer",
     "settings_group_power": "Power & system",
     "settings_group_power_desc": "Battery, updates, device",
+    # folder playlists
+    "playlist_folders_heading": "Folders on your card",
     # dock
     "dock_home": "Home",
     "dock_library": "Library",

@@ -19,6 +19,9 @@
 #include "src/system/device/sysinfo.h"
 #include "src/system/device/system.h"
 #include "src/system/image/png_write.h"
+#include "lvgl/src/misc/lv_timer_private.h"
+
+#include <mach-o/dyld.h>
 
 // Run from an isolated card. Exercise the real SDL and LVGL event loop.
 static void check(bool ok, const char *what) {
@@ -241,6 +244,17 @@ static void tour_step(lv_timer_t *timer) {
 		screensaver_set_touch_lock(a != 0);
 	} else if (strncmp(line, "stop", 4) == 0) {
 		audio_stop();
+	} else if (sscanf(line, "timers %255s", word) == 1) {
+		// Every LVGL timer that is not paused: its period, how long since it
+		// last ran, and its callback as an address in the image, for atos.
+		// What the battery audit reads to see what still wakes the loop.
+		printf("tour: timers %s base=%p\n", word, (void *)_dyld_get_image_header(0));
+		uint32_t now = lv_tick_get();
+		for (lv_timer_t *t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) {
+			if (t->paused) continue;
+			printf("tour: timer %s %p period=%u since=%u\n", word, (void *)t->timer_cb, (unsigned)t->period,
+				   (unsigned)(now - t->last_run));
+		}
 	} else if (strncmp(line, "exit", 4) == 0) {
 		exit(0);
 	}
