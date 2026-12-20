@@ -45,7 +45,9 @@ rockboxdevdir="$( $READLINK -f "$( dirname "${BASH_SOURCE[0]}" )" )"
 patch_dir="$rockboxdevdir/toolchain-patches"
 
 # Mirrors
-: "${GNU_MIRROR:=https://mirrors.kernel.org/gnu}"
+: "${GNU_MIRROR:=https://ftp.gnu.org/gnu}"
+# Tried in turn after GNU_MIRROR: one unreachable mirror must not stop the build.
+: "${GNU_MIRROR_FALLBACKS:=https://ftpmirror.gnu.org https://mirrors.kernel.org/gnu}"
 : "${LINUX_MIRROR:=https://www.kernel.org/pub/linux}"
 
 # Required host tools
@@ -108,11 +110,11 @@ getfile_ex() {
             tool="$tool -T 60 -O "
         else
             echo "ROCKBOXDEV: No downloader tool found (curl/wget)."
-            exit
+            exit 1
         fi
     else
         echo "ROCKBOXDEV: Downloading $1 using curl"
-        tool="$tool -fLo "
+        tool="$tool --connect-timeout 30 --retry 2 -fLo "
     fi
 
     shift 2
@@ -122,8 +124,20 @@ getfile_ex() {
             return
         fi
     done
+    # Nothing half-downloaded is left to be taken for the file next time, and
+    # the failure reaches make: a toolchain missing its compiler sources
+    # must not look built.
+    rm -f "$out_file"
     echo "ROCKBOXDEV: couldn't download the file!"
-    exit
+    exit 1
+}
+
+# A GNU path on every mirror, GNU_MIRROR first.
+gnu_urls() {
+    local m
+    for m in $GNU_MIRROR $GNU_MIRROR_FALLBACKS; do
+        printf '%s/%s ' "$m" "$1"
+    done
 }
 
 getfile() {
@@ -141,19 +155,19 @@ gettool() {
             if version_lt "$version" "4.7"; then
                 srv_file="gcc-core-$version"
             fi
-            url="$GNU_MIRROR/gcc/gcc-$version"
+            url="$(gnu_urls "gcc/gcc-$version")"
             if ! version_lt "$version" "7.2"; then
                 ext="tar.xz"
             fi
             ;;
         binutils)
-            url="$GNU_MIRROR/binutils"
+            url="$(gnu_urls binutils)"
             if ! version_lt "$version" "2.28.1"; then
                 ext="tar.xz"
             fi
             ;;
         glibc)
-            url="$GNU_MIRROR/glibc"
+            url="$(gnu_urls glibc)"
             if ! version_lt "$version" "2.11"; then
                 ext="tar.xz"
             fi
@@ -168,13 +182,13 @@ gettool() {
                     longterm_ver=""
                     top_dir="v3.x"
                     ;;
-                *) echo "ROCKBOXDEV: I don't know how to handle kernel version $version"; exit ;;
+                *) echo "ROCKBOXDEV: I don't know how to handle kernel version $version"; exit 1 ;;
             esac
             base_url="$LINUX_MIRROR/kernel/$top_dir"
             url="$base_url $base_url/longterm/v$longterm_ver $base_url/longterm"
             ext="tar.gz"
             ;;
-        *) echo "ROCKBOXDEV: Bad toolname $toolname"; exit ;;
+        *) echo "ROCKBOXDEV: Bad toolname $toolname"; exit 1 ;;
     esac
     getfile_ex "$file.$ext" "$srv_file.$ext" $url
 }
@@ -193,7 +207,7 @@ extract() {
         tar xJf "$dlwhere/$1.tar.xz"
     else
         echo "ROCKBOXDEV: unknown compression for $1"
-        exit
+        exit 1
     fi
 }
 
