@@ -354,6 +354,27 @@ and the device boots normally again. Works on both the R1 and the R3 Pro II.
 
 ## Creating the firmware image
 
+### Releases from GitHub Actions
+
+`.github/workflows/release.yml` builds both images and publishes them, so the
+players' *Via internet* update finds them:
+
+1. Raise `OS_version` in both `system-info.json` files (e.g. `1.4.1`), merge.
+2. Tag that commit and push the tag:
+   ```bash
+   git tag v1.4.1 && git push origin v1.4.1
+   ```
+3. The workflow builds the player, packs `r1.upt` and `r3proii.upt`, and
+   publishes release `v1.4.1` with both attached.
+
+Once, beforehand: attach HiBy's stock firmware to a **draft** release tagged
+`stock-firmware` (the workflow downloads it from there; drafts are never
+offered to players), and optionally add the `STREAMING_KEYS_INI` and
+`STREAMING_KEYS_KEY` repository secrets. The top of the workflow file has the
+details. Running it by hand from the Actions tab builds development images
+as a downloadable artifact without publishing anything.
+
+
 The packer looks only next to itself:
 
 ```
