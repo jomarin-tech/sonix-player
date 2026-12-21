@@ -49,6 +49,9 @@ patch_dir="$rockboxdevdir/toolchain-patches"
 # Tried in turn after GNU_MIRROR: one unreachable mirror must not stop the build.
 : "${GNU_MIRROR_FALLBACKS:=https://ftpmirror.gnu.org https://mirrors.kernel.org/gnu}"
 : "${LINUX_MIRROR:=https://www.kernel.org/pub/linux}"
+# The Beyond Linux From Scratch source archive: the fallback for the target
+# libraries, whose own servers are not always reachable from CI.
+: "${BLFS_MIRROR:=https://ftp.osuosl.org/pub/blfs/conglomeration}"
 
 # Required host tools
 reqtools="gcc g++ xz bzip2 gzip $make patch makeinfo automake libtool autoconf"
@@ -436,7 +439,7 @@ build_hiby_toolchain() {
     # ------------------------------------------------------------------
     # 6. alsa-lib
     getfile_ex "alsa-lib-$alsalib_ver.tar.bz2" "alsa-lib-$alsalib_ver.tar.bz2" \
-        "https://www.alsa-project.org/files/pub/lib"
+        "https://www.alsa-project.org/files/pub/lib" "$BLFS_MIRROR/alsa-lib"
     extract "alsa-lib-$alsalib_ver"
     prefix="/usr" \
     buildtool "alsa-lib" "$alsalib_ver" \
@@ -444,7 +447,7 @@ build_hiby_toolchain() {
 
     # 7. libffi
     getfile_ex "libffi-$libffi_ver.tar.gz" "libffi-$libffi_ver.tar.gz" \
-        "https://sourceware.org/pub/libffi"
+        "https://sourceware.org/pub/libffi" "$BLFS_MIRROR/libffi"
     extract "libffi-$libffi_ver"
     prefix="/usr" \
     buildtool "libffi" "$libffi_ver" \
@@ -460,7 +463,7 @@ build_hiby_toolchain() {
 
     # 9. glib
     getfile_ex "glib-$glib_ver.tar.xz" "glib-$glib_ver.tar.xz" \
-        "https://download.gnome.org/sources/glib/2.46"
+        "https://download.gnome.org/sources/glib/2.46" "$BLFS_MIRROR/glib"
     extract "glib-$glib_ver"
     prefix="/usr" \
     buildtool "glib" "$glib_ver" \
@@ -471,7 +474,8 @@ build_hiby_toolchain() {
 
     # 10. expat
     getfile_ex "expat-$expat_ver.tar.gz" "expat-$expat_ver.tar.gz" \
-        "https://src.fedoraproject.org/repo/pkgs/expat/expat-2.1.0.tar.gz/dd7dab7a5fea97d2a6a43f511449b7cd"
+        "https://src.fedoraproject.org/repo/pkgs/expat/expat-2.1.0.tar.gz/dd7dab7a5fea97d2a6a43f511449b7cd" \
+        "$BLFS_MIRROR/expat"
     extract "expat-$expat_ver"
     prefix="/usr" \
     buildtool "expat" "$expat_ver" \
@@ -479,7 +483,7 @@ build_hiby_toolchain() {
 
     # 11. dbus
     getfile_ex "dbus-$dbus_ver.tar.gz" "dbus-$dbus_ver.tar.gz" \
-        "https://dbus.freedesktop.org/releases/dbus"
+        "https://dbus.freedesktop.org/releases/dbus" "$BLFS_MIRROR/dbus"
     extract "dbus-$dbus_ver"
     prefix="/usr" \
     buildtool "dbus" "$dbus_ver" \
