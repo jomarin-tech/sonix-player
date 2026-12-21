@@ -1,0 +1,11 @@
+key 2
+wait 600
+tap 380 600
+wait 800
+shot fp1.png
+mkplaylist Late Night
+key 2
+wait 600
+tap 380 600
+wait 800
+shot fp2.png

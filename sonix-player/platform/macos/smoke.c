@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "src/gui/library/music.h"
 #include "src/gui/nowplaying/player.h"
@@ -255,6 +258,27 @@ static void tour_step(lv_timer_t *timer) {
 			printf("tour: timer %s %p period=%u since=%u\n", word, (void *)t->timer_cb, (unsigned)t->period,
 				   (unsigned)(now - t->last_run));
 		}
+	} else if (sscanf(line, "mkplaylist %255[^\n]", word) == 1) {
+		// A folder playlist made while the player runs, the way one copied
+		// over USB appears: <card>/Playlists/<name>, linked to the demo album.
+		const char *card = getenv("SONIX_SD_ROOT");
+		char dir[1024], src[1024], dst[1200];
+		snprintf(dir, sizeof(dir), "%s/Playlists", card ? card : ".");
+		mkdir(dir, 0755);
+		snprintf(dir, sizeof(dir), "%s/Playlists/%s", card ? card : ".", word);
+		mkdir(dir, 0755);
+		snprintf(src, sizeof(src), "%s/Music/Sonix Demo", card ? card : ".");
+		DIR *album = opendir(src);
+		struct dirent *de;
+		while (album && (de = readdir(album)) != NULL) {
+			if (de->d_name[0] == '.') continue;
+			char from[1400];
+			snprintf(from, sizeof(from), "%s/%s", src, de->d_name);
+			snprintf(dst, sizeof(dst), "%s/%s", dir, de->d_name);
+			link(from, dst);
+		}
+		if (album) closedir(album);
+		printf("tour: made folder playlist %s\n", dir);
 	} else if (strncmp(line, "exit", 4) == 0) {
 		exit(0);
 	}

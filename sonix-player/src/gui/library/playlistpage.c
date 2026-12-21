@@ -1251,6 +1251,36 @@ static unsigned rows_revision;
 
 #define FOLDER_PLAYLISTS_MAX 64
 
+// What the folder rows were built from: the folders' names and track counts,
+// hashed. The card changes behind the page's back -- folders copied over USB
+// while the player runs, a card swapped -- and the playlist revision does not
+// see that, so the page compares this on the way in instead.
+static unsigned long rows_folder_sig;
+
+static unsigned long folder_sig_of(const folderplaylist_t *found, int n) {
+	unsigned long h = 5381u + (unsigned long)n;
+	for (int i = 0; i < n; i++) {
+		for (const char *c = found[i].name; *c; c++) {
+			h = h * 33u + (unsigned char)*c;
+		}
+		h = h * 33u + (unsigned long)found[i].tracks;
+	}
+	return h;
+}
+
+// The signature the card would give now. One directory listing per folder
+// playlist, the same work as drawing the rows.
+static unsigned long folder_sig_now(void) {
+	folderplaylist_t *found = malloc(FOLDER_PLAYLISTS_MAX * sizeof(*found));
+	if (!found) {
+		return rows_folder_sig;
+	}
+	int n = folderplaylists_list(found, FOLDER_PLAYLISTS_MAX);
+	unsigned long sig = folder_sig_of(found, n < 0 ? 0 : n);
+	free(found);
+	return sig;
+}
+
 // The folder playlists under a heading of their own, so it is clear which
 // lists live on the card as folders. Returns how many rows were added.
 static int add_folder_rows(void) {
@@ -1259,6 +1289,7 @@ static int add_folder_rows(void) {
 		return 0;
 	}
 	int n = folderplaylists_list(found, FOLDER_PLAYLISTS_MAX);
+	rows_folder_sig = folder_sig_of(found, n < 0 ? 0 : n);
 	if (n > 0) {
 		lv_obj_t *heading = settingsrow_heading(list, "playlist_folders_heading");
 		lv_obj_set_style_margin_top(heading, 8, 0);
@@ -1417,7 +1448,7 @@ void playlistpage_add_tracks(const char *const *paths, int count) {
 
 static void screen_loaded_cb(lv_event_t *e) {
 	(void)e;
-	if (rows_revision != library_revision(LIBRARY_LIST_PLAYLIST)) {
+	if (rows_revision != library_revision(LIBRARY_LIST_PLAYLIST) || (!picking && folder_sig_now() != rows_folder_sig)) {
 		rebuild_rows();
 	}
 }

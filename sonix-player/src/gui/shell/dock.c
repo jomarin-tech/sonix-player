@@ -196,7 +196,7 @@ static void tab_cb(lv_event_t *e) {
 		lv_obj_t *child = lv_obj_get_child(root, -1);
 		for (uint32_t i = 0; i < lv_obj_get_child_count(root); i++) {
 			lv_obj_t *c = lv_obj_get_child(root, (int32_t)i);
-			if (lv_obj_has_flag(c, LV_OBJ_FLAG_SCROLLABLE)) {
+			if (lv_obj_is_scrollable(c)) {
 				lv_obj_scroll_to_y(c, 0, LV_ANIM_ON);
 			}
 		}
