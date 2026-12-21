@@ -17,6 +17,7 @@
 #include "src/gui/shell/popover.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
+#include "src/gui/shell/components.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
 #include "src/system/core/lang.h"
@@ -578,9 +579,9 @@ static void row_create(row_t *row) {
 
 static void pill_paint(category_t cat) {
 	bool on = cat == current_cat;
-	lv_obj_set_style_bg_color(pill[cat], on ? theme()->accent : theme()->surface_pressed, 0);
-	lv_obj_set_style_text_color(pill_name[cat], on ? lv_color_white() : theme()->text_primary, 0);
-	lv_obj_set_style_text_color(pill_count[cat], on ? lv_color_white() : theme()->text_secondary, 0);
+	theme_fill(pill[cat], on ? theme()->accent : theme()->surface_pressed);
+	lv_obj_set_style_text_color(pill_name[cat], on ? theme()->on_accent : theme()->text_primary, 0);
+	lv_obj_set_style_text_color(pill_count[cat], on ? theme()->on_accent : theme()->text_secondary, 0);
 }
 
 static void pills_paint(void) {

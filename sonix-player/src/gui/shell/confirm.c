@@ -77,7 +77,7 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text, bool accent, lv
 	lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
 
 	if (accent) {
-		lv_obj_set_style_bg_color(btn, theme()->accent, 0);
+		theme_fill(btn, theme()->accent);
 		lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
 	} else {
 		lv_obj_add_style(btn, &theme_style_switch, 0); // the quiet neutral fill
@@ -86,7 +86,7 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text, bool accent, lv
 	lv_obj_t *label = lv_label_create(btn);
 	lv_label_set_text(label, tr(text));
 	lv_obj_set_style_text_font(label, &font_ui_24, 0);
-	lv_obj_set_style_text_color(label, accent ? lv_color_white() : theme()->text_primary, 0);
+	lv_obj_set_style_text_color(label, accent ? theme()->on_accent : theme()->text_primary, 0);
 	lv_obj_center(label);
 
 	if (label_out) {
@@ -162,7 +162,7 @@ void confirm_init(gui_config_t *cfg) {
 // the shared one, so they have to be repainted by hand on every theme change.
 static void refresh_theme(void) {
 	if (ok_btn) {
-		lv_obj_set_style_bg_color(ok_btn, theme()->accent, 0);
+		theme_fill(ok_btn, theme()->accent);
 	}
 	if (cancel_label) {
 		lv_obj_set_style_text_color(cancel_label, theme()->text_primary, 0);

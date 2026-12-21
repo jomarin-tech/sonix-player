@@ -931,8 +931,8 @@ void settingsrow_pill_active(lv_obj_t *pill, bool active) {
 	if (!pill) {
 		return;
 	}
-	lv_obj_set_style_bg_color(pill, active ? theme()->accent : theme()->surface_pressed, 0);
-	lv_obj_set_style_text_color(lv_obj_get_child(pill, 0), active ? lv_color_white() : theme()->text_primary, 0);
+	theme_fill(pill, active ? theme()->accent : theme()->surface_pressed);
+	lv_obj_set_style_text_color(lv_obj_get_child(pill, 0), active ? theme()->on_accent : theme()->text_primary, 0);
 }
 
 // ---------------------------------------------------------------------------

@@ -699,9 +699,9 @@ static void kb_refresh_caps(keyboard_t *kb) {
 	// double tap), on both keyboards.
 	lv_image_set_src(kb->shift_icon, kb->caps ? &icon_caps_lock : &icon_shift);
 	if (kb->symbols ? kb->symbols2 : kb->shift) {
-		lv_obj_set_style_bg_color(kb->shift_btn, theme()->accent, 0);
+		theme_fill(kb->shift_btn, theme()->accent);
 		lv_obj_set_style_bg_opa(kb->shift_btn, LV_OPA_COVER, 0);
-		lv_obj_set_style_image_recolor(kb->shift_icon, lv_color_white(), 0);
+		lv_obj_set_style_image_recolor(kb->shift_icon, theme()->on_accent, 0);
 	} else {
 		lv_obj_remove_local_style_prop(kb->shift_btn, LV_STYLE_BG_COLOR, 0);
 		lv_obj_remove_local_style_prop(kb->shift_btn, LV_STYLE_BG_OPA, 0);
@@ -747,9 +747,9 @@ static void kb_refresh_caps(keyboard_t *kb) {
 		lv_image_set_src(kb->t9_shift_icon, kb->caps ? &icon_caps_lock : &icon_shift);
 		// In number mode shift turns to the second symbol set; the 0 is on 9.
 		if (kb->t9_numbers ? kb->symbols2 : kb->shift) {
-			lv_obj_set_style_bg_color(kb->t9_shift_btn, theme()->accent, 0);
+			theme_fill(kb->t9_shift_btn, theme()->accent);
 			lv_obj_set_style_bg_opa(kb->t9_shift_btn, LV_OPA_COVER, 0);
-			lv_obj_set_style_image_recolor(kb->t9_shift_icon, lv_color_white(), 0);
+			lv_obj_set_style_image_recolor(kb->t9_shift_icon, theme()->on_accent, 0);
 		} else {
 			lv_obj_remove_local_style_prop(kb->t9_shift_btn, LV_STYLE_BG_COLOR, 0);
 			lv_obj_remove_local_style_prop(kb->t9_shift_btn, LV_STYLE_BG_OPA, 0);
@@ -1159,9 +1159,9 @@ static void kb_variants_paint(keyboard_t *kb) {
 	for (int i = 0; i < kb->variant_count; i++) {
 		bool on = i == kb->variant_sel;
 		if (on) {
-			lv_obj_set_style_bg_color(kb->variant_cell[i], theme()->accent, 0);
+			theme_fill(kb->variant_cell[i], theme()->accent);
 			lv_obj_set_style_bg_opa(kb->variant_cell[i], LV_OPA_COVER, 0);
-			lv_obj_set_style_text_color(kb->variant_label[i], lv_color_white(), 0);
+			lv_obj_set_style_text_color(kb->variant_label[i], theme()->on_accent, 0);
 		} else {
 			lv_obj_set_style_bg_opa(kb->variant_cell[i], LV_OPA_TRANSP, 0);
 			lv_obj_set_style_text_color(kb->variant_label[i], theme()->text_primary, 0);
@@ -1438,13 +1438,13 @@ static void kb_attach_preview(lv_obj_t *btn, key_ref_t *ref) {
 static void kb_refresh_theme(void) {
 	for (keyboard_t *kb = kb_list; kb; kb = kb->next) {
 		if (kb->accept_btn) {
-			lv_obj_set_style_bg_color(kb->accept_btn, theme()->accent, 0);
+			theme_fill(kb->accept_btn, theme()->accent);
 		}
 		if (kb->t9_accept_btn) {
-			lv_obj_set_style_bg_color(kb->t9_accept_btn, theme()->accent, 0);
+			theme_fill(kb->t9_accept_btn, theme()->accent);
 		}
 		if (kb->kp_accept_btn) {
-			lv_obj_set_style_bg_color(kb->kp_accept_btn, theme()->accent, 0);
+			theme_fill(kb->kp_accept_btn, theme()->accent);
 		}
 		if (kb->tray) {
 			lv_obj_set_style_bg_color(kb->tray, kb_tray_color(), 0);
@@ -1561,14 +1561,14 @@ static void kb_build_japanese(keyboard_t *kb) {
 	if (on_accept) {
 		lv_obj_add_event_cb(kb->kp_accept_btn, on_accept, LV_EVENT_CLICKED, user);
 	}
-	lv_obj_set_style_bg_color(kb->kp_accept_btn, theme()->accent, 0);
+	theme_fill(kb->kp_accept_btn, theme()->accent);
 	if (accept_icon) {
 		lv_obj_t *glyph = kb_key_icon(kb->kp_accept_btn, accept_icon);
-		lv_obj_set_style_image_recolor(glyph, lv_color_white(), 0);
+		lv_obj_set_style_image_recolor(glyph, theme()->on_accent, 0);
 	} else {
 		lv_obj_t *label = kb_key_label(kb->kp_accept_btn);
 		lv_label_set_text(label, tr(accept_text ? accept_text : "ok"));
-		lv_obj_set_style_text_color(label, lv_color_white(), 0);
+		lv_obj_set_style_text_color(label, theme()->on_accent, 0);
 	}
 
 	// The kanji candidates: a strip standing on the tray, in the host page like
@@ -1734,14 +1734,14 @@ keyboard_t *keyboard_create(lv_obj_t *parent, int width, int height, lv_obj_t *f
 	if (on_accept) {
 		lv_obj_add_event_cb(kb->accept_btn, on_accept, LV_EVENT_CLICKED, user);
 	}
-	lv_obj_set_style_bg_color(kb->accept_btn, theme()->accent, 0);
+	theme_fill(kb->accept_btn, theme()->accent);
 	if (accept_icon) {
 		lv_obj_t *glyph = kb_key_icon(kb->accept_btn, accept_icon);
-		lv_obj_set_style_image_recolor(glyph, lv_color_white(), 0);
+		lv_obj_set_style_image_recolor(glyph, theme()->on_accent, 0);
 	} else {
 		lv_obj_t *label = kb_key_label(kb->accept_btn);
 		lv_label_set_text(label, tr(accept_text ? accept_text : "ok"));
-		lv_obj_set_style_text_color(label, lv_color_white(), 0);
+		lv_obj_set_style_text_color(label, theme()->on_accent, 0);
 	}
 
 	// --- the T9 panel ---
@@ -1792,14 +1792,14 @@ keyboard_t *keyboard_create(lv_obj_t *parent, int width, int height, lv_obj_t *f
 	if (on_accept) {
 		lv_obj_add_event_cb(kb->t9_accept_btn, on_accept, LV_EVENT_CLICKED, user);
 	}
-	lv_obj_set_style_bg_color(kb->t9_accept_btn, theme()->accent, 0);
+	theme_fill(kb->t9_accept_btn, theme()->accent);
 	if (accept_icon) {
 		lv_obj_t *glyph = kb_key_icon(kb->t9_accept_btn, accept_icon);
-		lv_obj_set_style_image_recolor(glyph, lv_color_white(), 0);
+		lv_obj_set_style_image_recolor(glyph, theme()->on_accent, 0);
 	} else {
 		lv_obj_t *label = kb_key_label(kb->t9_accept_btn);
 		lv_label_set_text(label, tr(accept_text ? accept_text : "ok"));
-		lv_obj_set_style_text_color(label, lv_color_white(), 0);
+		lv_obj_set_style_text_color(label, theme()->on_accent, 0);
 	}
 
 	// The pause that commits a multitap character. Paused until something is

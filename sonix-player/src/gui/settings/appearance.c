@@ -85,8 +85,8 @@ static void refresh_buttons(void) {
 	lv_obj_t *on = dark ? btn_dark : btn_light;
 	lv_obj_t *off = dark ? btn_light : btn_dark;
 
-	lv_obj_set_style_bg_color(on, theme()->accent, 0);
-	lv_obj_set_style_text_color(lv_obj_get_child(on, 0), lv_color_white(), 0);
+	theme_fill(on, theme()->accent);
+	lv_obj_set_style_text_color(lv_obj_get_child(on, 0), theme()->on_accent, 0);
 
 	lv_obj_set_style_bg_color(off, theme()->surface_pressed, 0);
 	lv_obj_set_style_text_color(lv_obj_get_child(off, 0), theme()->text_primary, 0);
@@ -99,7 +99,7 @@ static void refresh_accent_buttons(void) {
 		if (!btn_accent[i]) {
 			continue;
 		}
-		lv_obj_set_style_bg_color(btn_accent[i], theme_accent_preset(i), 0);
+		theme_fill(btn_accent[i], theme_accent_preset(i));
 		if (i == active_accent) {
 			lv_obj_set_style_border_width(btn_accent[i], 3, 0);
 			lv_obj_set_style_border_color(btn_accent[i], theme()->text_primary, 0);
@@ -121,7 +121,7 @@ static lv_obj_t *make_accent_circle(lv_obj_t *parent, int index) {
 	lv_obj_set_size(btn, 48, 48);
 	lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_shadow_width(btn, 0, 0);
-	lv_obj_set_style_bg_color(btn, theme_accent_preset(index), 0);
+	theme_fill(btn, theme_accent_preset(index));
 	lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
 	lv_obj_add_event_cb(btn, accent_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
 	return btn;
@@ -135,8 +135,8 @@ static void refresh_clock_buttons(void) {
 			continue;
 		}
 		if (i == active) {
-			lv_obj_set_style_bg_color(btn_clock[i], theme()->accent, 0);
-			lv_obj_set_style_text_color(lv_obj_get_child(btn_clock[i], 0), lv_color_white(), 0);
+			theme_fill(btn_clock[i], theme()->accent);
+			lv_obj_set_style_text_color(lv_obj_get_child(btn_clock[i], 0), theme()->on_accent, 0);
 		} else {
 			lv_obj_set_style_bg_color(btn_clock[i], theme()->surface_pressed, 0);
 			lv_obj_set_style_text_color(lv_obj_get_child(btn_clock[i], 0), theme()->text_primary, 0);

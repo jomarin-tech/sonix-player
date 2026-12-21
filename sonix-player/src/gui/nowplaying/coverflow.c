@@ -12,6 +12,7 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/switcher.h"
+#include "src/gui/shell/components.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/topbar.h"
 #include "src/system/core/config.h"
@@ -2114,6 +2115,7 @@ void coverflow_init(gui_config_t *cfg) {
 	lv_obj_set_width(back_title, lv_pct(100));
 	lv_obj_add_style(back_title, &theme_style_text, 0);
 	lv_obj_set_style_text_font(back_title, &font_ui_24_bold, 0);
+	ui_label_lines(back_title, 1);
 
 	back_sub = lv_label_create(back_body);
 	lv_label_set_long_mode(back_sub, LV_LABEL_LONG_DOT);
@@ -2122,6 +2124,7 @@ void coverflow_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_font(back_sub, &font_ui_18, 0);
 	lv_obj_set_style_pad_top(back_sub, 2, 0);
 	lv_obj_set_style_pad_bottom(back_sub, 12, 0);
+	ui_label_lines(back_sub, 1);
 
 	back_list = lv_obj_create(back_body);
 	lv_obj_remove_style_all(back_list);

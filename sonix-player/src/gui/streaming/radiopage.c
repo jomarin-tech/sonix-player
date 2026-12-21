@@ -17,6 +17,7 @@
 #include "src/gui/shell/popover.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
+#include "src/gui/shell/components.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
 #include "src/gui/shell/keyboard.h"
@@ -434,6 +435,7 @@ static void headings_layout(void) {
 			// reads as their title and not as the previous group's last line.
 			lv_obj_set_pos(label, ROW_PAD_HOR / 2, y + HEADING_HEIGHT - line - 10);
 			lv_obj_set_clickable(label, false);
+			ui_label_lines(label, 1);
 			heading_labels[heading_count++] = label;
 			y += HEADING_HEIGHT;
 		}
@@ -1072,6 +1074,7 @@ static void build_list_page(gui_config_t *cfg) {
 		lv_obj_set_size(row->playmark, PLAYMARK_WIDTH, PLAYMARK_HEIGHT);
 		lv_obj_align(row->playmark, LV_ALIGN_LEFT_MID, PLAYMARK_INSET - ROW_PAD_HOR, 0);
 		lv_obj_add_style(row->playmark, &theme_style_accent_bg, 0);
+		theme_ink_fill(row->playmark, true);
 		lv_obj_set_style_radius(row->playmark, LV_RADIUS_CIRCLE, 0);
 		lv_obj_set_style_border_width(row->playmark, 0, 0);
 		lv_obj_set_style_shadow_width(row->playmark, 0, 0);

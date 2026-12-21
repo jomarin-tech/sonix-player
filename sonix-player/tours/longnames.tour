@@ -1,0 +1,40 @@
+key 2
+wait 400
+play
+wait 500
+key 1
+wait 800
+shot L1_home.png
+key 2
+wait 500
+tap 100 250
+wait 900
+shot L2_albums.png
+tap 120 300
+wait 900
+shot L3_album.png
+key 2
+wait 400
+key 2
+wait 500
+tap 92 428
+wait 900
+shot L4_tracks.png
+key 3
+wait 900
+shot L5_np.png
+tap 400 753
+wait 900
+shot L6_queue.png
+tap 375 88
+wait 500
+key 1
+wait 500
+drag 240 10 240 600
+wait 800
+shot L7_cc.png
+key p
+wait 1200
+key p
+wait 1500
+shot L8_saver.png

@@ -392,7 +392,7 @@ static void refresh_now_playing_card(void) {
 	lv_obj_set_style_image_recolor(np_play_icon, theme()->on_accent, 0);
 	lv_obj_set_style_image_recolor_opa(np_play_icon, LV_OPA_COVER, 0);
 	if (np_play_btn) {
-		lv_obj_set_style_bg_color(np_play_btn, theme()->accent, 0);
+		theme_fill(np_play_btn, theme()->accent);
 	}
 
 	// On a radio the star is about the station and lives in the radio database:
@@ -1441,7 +1441,7 @@ static void circle_button_set_on(lv_obj_t *btn, bool on) {
 	lv_obj_t *icon = lv_obj_get_child(btn, 0);
 
 	if (on) {
-		lv_obj_set_style_bg_color(btn, theme()->accent, 0);
+		theme_fill(btn, theme()->accent);
 		lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
 		if (icon) {
 			lv_obj_set_style_image_recolor(icon, theme()->on_accent, 0);
@@ -2245,8 +2245,11 @@ void quickpanel_init(gui_config_t *cfg) {
 	// font high: a scrolling label shorter than its text scrolls it upwards
 	// instead of sideways, which is what a fixed height did to the artist as
 	// soon as the text size was Large.
+	// Inset a little further than the card's padding: a long name otherwise
+	// runs right up to the card's edge and reads as squeezed into it.
+	int np_text_w = card_w - 2 * CARD_PADDING - 2 * 12;
 	np_title = lv_label_create(np_card);
-	lv_obj_set_width(np_title, lv_pct(100));
+	lv_obj_set_width(np_title, np_text_w);
 	lv_obj_set_height(np_title, lv_font_get_line_height(&font_ui_26));
 	lv_obj_add_style(np_title, &theme_style_text, 0);
 	lv_obj_set_style_text_font(np_title, &font_ui_26, 0);
@@ -2254,7 +2257,7 @@ void quickpanel_init(gui_config_t *cfg) {
 	scrolltext_apply(np_title);
 
 	np_artist = lv_label_create(np_card);
-	lv_obj_set_width(np_artist, lv_pct(100));
+	lv_obj_set_width(np_artist, np_text_w);
 	lv_obj_set_height(np_artist, lv_font_get_line_height(&font_ui_22));
 	lv_obj_add_style(np_artist, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(np_artist, &font_ui_22, 0);

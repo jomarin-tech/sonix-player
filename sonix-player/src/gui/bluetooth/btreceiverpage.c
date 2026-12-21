@@ -11,6 +11,7 @@
 #include "src/gui/shell/popover.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
+#include "src/gui/shell/components.h"
 #include "src/gui/shell/theme.h"
 #include "src/system/bluetooth/bluetooth.h"
 #include "src/system/bluetooth/btreceiver.h"
@@ -315,6 +316,7 @@ void btreceiverpage_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_font(device_label, &font_ui_22, 0);
 	lv_obj_set_style_margin_top(device_label, 10, 0);
 	lv_label_set_text(device_label, "");
+	ui_label_lines(device_label, 1);
 
 	// The track the sender names, under the device it comes from. Hidden when
 	// there is nothing to name, so a laptop's system audio does not leave an
@@ -328,6 +330,7 @@ void btreceiverpage_init(gui_config_t *cfg) {
 	lv_obj_set_style_margin_top(title_label, 18, 0);
 	lv_label_set_text(title_label, "");
 	lv_obj_set_hidden(title_label, true);
+	ui_label_lines(title_label, 1);
 
 	status_label = lv_label_create(container);
 	lv_obj_set_width(status_label, lv_pct(100));

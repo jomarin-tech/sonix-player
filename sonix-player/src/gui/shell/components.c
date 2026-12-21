@@ -20,6 +20,16 @@ lv_obj_t *ui_box(lv_obj_t *parent) {
 	return box;
 }
 
+void ui_label_lines(lv_obj_t *label, int lines) {
+	if (!label || lines < 1) {
+		return;
+	}
+	const lv_font_t *font = lv_obj_get_style_text_font(label, 0);
+	int line = font ? lv_font_get_line_height(font) + lv_obj_get_style_text_line_space(label, 0) : 24;
+	lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
+	lv_obj_set_style_max_height(label, lines * line, 0);
+}
+
 lv_obj_t *ui_label(lv_obj_t *parent, ui_text_role_t role, const char *text) {
 	lv_obj_t *label = lv_label_create(parent);
 	lv_label_set_text(label, text ? text : "");
@@ -97,6 +107,7 @@ lv_obj_t *ui_icon_button(lv_obj_t *parent, const lv_image_dsc_t *icon, int size,
 		break;
 	case UI_BUTTON_ACCENT:
 		lv_obj_add_style(btn, &theme_style_accent_bg, 0);
+		theme_ink_fill(btn, true);
 		break;
 	}
 	ui_press_feedback(btn);
@@ -195,8 +206,10 @@ void ui_chip_set_active(lv_obj_t *chip, bool active) {
 	uint32_t n = lv_obj_get_child_count(chip);
 	if (active) {
 		lv_obj_add_style(chip, &theme_style_accent_bg, 0);
+		theme_ink_fill(chip, true);
 	} else {
 		lv_obj_remove_style(chip, &theme_style_accent_bg, 0);
+		theme_ink_fill(chip, false);
 	}
 	for (uint32_t i = 0; i < n; i++) {
 		lv_obj_t *child = lv_obj_get_child(chip, (int32_t)i);
@@ -370,9 +383,11 @@ void ui_row_create(lv_obj_t *parent, ui_row_t *out, const lv_image_dsc_t *traili
 	out->title = ui_label(text, UI_TEXT_BODY, "");
 	lv_obj_set_width(out->title, lv_pct(100));
 	lv_label_set_long_mode(out->title, LV_LABEL_LONG_MODE_DOTS);
+	ui_label_lines(out->title, 1);
 	out->subtitle = ui_label(text, UI_TEXT_SUPPORT, "");
 	lv_obj_set_width(out->subtitle, lv_pct(100));
 	lv_label_set_long_mode(out->subtitle, LV_LABEL_LONG_MODE_DOTS);
+	ui_label_lines(out->subtitle, 1);
 
 	out->trailing = NULL;
 	if (trailing_icon) {

@@ -180,7 +180,7 @@ static void build_resume(lv_obj_t *parent) {
 	lv_obj_set_event_bubble(column, true);
 
 	lv_obj_t *caption = ui_label(column, UI_TEXT_CAPTION, tr("home_continue"));
-	lv_obj_set_style_text_color(caption, theme()->accent, 0);
+	lv_obj_add_style(caption, &theme_style_accent_ink, 0);
 
 	resume_title = ui_label(column, UI_TEXT_HEADING, "");
 	lv_obj_set_width(resume_title, lv_pct(100));
@@ -190,6 +190,7 @@ static void build_resume(lv_obj_t *parent) {
 	resume_artist = ui_label(column, UI_TEXT_SUPPORT, "");
 	lv_obj_set_width(resume_artist, lv_pct(100));
 	lv_label_set_long_mode(resume_artist, LV_LABEL_LONG_MODE_DOTS);
+	ui_label_lines(resume_artist, 1);
 
 	resume_button = ui_box(column);
 	lv_obj_set_size(resume_button, LV_SIZE_CONTENT, 52);
@@ -198,6 +199,7 @@ static void build_resume(lv_obj_t *parent) {
 	lv_obj_set_style_pad_column(resume_button, 10, 0);
 	lv_obj_set_style_radius(resume_button, 26, 0);
 	lv_obj_add_style(resume_button, &theme_style_accent_bg, 0);
+	theme_ink_fill(resume_button, true);
 	lv_obj_set_style_bg_opa(resume_button, LV_OPA_COVER, 0);
 	lv_obj_set_flex_flow(resume_button, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(resume_button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -227,7 +229,7 @@ static void build_resume(lv_obj_t *parent) {
 	lv_obj_set_style_pad_row(start_card, 8, 0);
 	lv_obj_set_flex_flow(start_card, LV_FLEX_FLOW_COLUMN);
 	lv_obj_t *caption2 = ui_label(start_card, UI_TEXT_CAPTION, tr("home_continue"));
-	lv_obj_set_style_text_color(caption2, theme()->accent, 0);
+	lv_obj_add_style(caption2, &theme_style_accent_ink, 0);
 	ui_label(start_card, UI_TEXT_HEADING, tr("saver_nothing_playing"));
 	lv_obj_t *hint = ui_label(start_card, UI_TEXT_SUPPORT, tr("home_start_hint"));
 	lv_obj_set_width(hint, lv_pct(100));
@@ -387,9 +389,11 @@ static void build_recent(lv_obj_t *parent) {
 		r->title = ui_label(r->tile, UI_TEXT_BODY, "");
 		lv_obj_set_width(r->title, lv_pct(100));
 		lv_label_set_long_mode(r->title, LV_LABEL_LONG_MODE_DOTS);
+		ui_label_lines(r->title, 1);
 		r->artist = ui_label(r->tile, UI_TEXT_SUPPORT, "");
 		lv_obj_set_width(r->artist, lv_pct(100));
 		lv_label_set_long_mode(r->artist, LV_LABEL_LONG_MODE_DOTS);
+		ui_label_lines(r->artist, 1);
 		lv_obj_set_hidden(r->tile, true);
 	}
 	lv_obj_set_hidden(recent_section, true);

@@ -1,0 +1,14 @@
+wait 1500
+contrast boot
+key 2
+wait 500
+contrast library
+key 4
+wait 500
+contrast settings
+key 1
+wait 500
+contrast home
+key 3
+wait 800
+contrast player

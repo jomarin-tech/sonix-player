@@ -6,7 +6,7 @@ key p
 wait 1200
 key p
 wait 1200
-tap 240 714
+tap 240 756
 wait 800
 shot r1_open.png
 tap 300 395

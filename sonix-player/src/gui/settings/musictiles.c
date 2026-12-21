@@ -7,6 +7,7 @@
 #include "src/gui/library/music.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
+#include "src/gui/shell/components.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
 #include "src/system/core/lang.h"
@@ -391,6 +392,7 @@ void musictiles_init(gui_config_t *cfg) {
 	lv_obj_set_style_shadow_width(drop_line, 0, 0);
 	lv_obj_set_style_pad_all(drop_line, 0, 0);
 	lv_obj_add_style(drop_line, &theme_style_accent_bg, 0);
+	theme_ink_fill(drop_line, true);
 	lv_obj_set_style_radius(drop_line, 2, 0);
 	lv_obj_set_hidden(drop_line, true);
 

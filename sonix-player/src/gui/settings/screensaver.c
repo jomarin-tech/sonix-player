@@ -17,6 +17,7 @@
 #include "src/gui/shell/dock.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/playback_model.h"
+#include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
 #include "src/system/core/config.h"
@@ -30,47 +31,58 @@
 // The playback screensaver
 //
 // What the panel shows when it lights back up while music is loaded: the
-// cover, the title, the progress, and previous / play-pause / next that work
-// straight away. Power then Next is one track skipped; Power, Queue, a row is
-// one particular track chosen -- without passing through Now Playing and
-// without losing the page underneath, which a swipe up returns to unchanged.
+// artwork across the whole screen, as the original Sonix screensaver had it,
+// and a blurred band along the bottom carrying the title, the progress and
+// previous / play-pause / next that work straight away. Power then Next is
+// one track skipped; Power, Queue, a row is one particular track chosen --
+// without passing through Now Playing and without losing the page underneath,
+// which a swipe up returns to unchanged.
 //
-// Layout (480 x 800, top to bottom): a status line, the cover (shrinking when
-// the title needs two lines so nothing below it moves), title and artist,
-// progress, the transport cluster, the Queue chip, and the swipe hint.
+// Layout (480 x 800): the artwork fills everything above the band, cropped
+// rather than letterboxed; the band is the player's own blurred, mirrored
+// copy of it, so the picture runs on into it. In the band: title and artist
+// (one line each, scrolling when too long), progress, the transport cluster
+// and the Queue chip. Time and battery sit over the top of the picture on a
+// shade that keeps them legible on a white sleeve.
 // ---------------------------------------------------------------------------
 
 #define DRAG_ENGAGE_PX 8
 #define DISMISS_ANIM_MS 180
 
-#define COVER_TOP 64
-#define COVER_MAX 340
-#define COVER_MIN 200
-#define META_BOTTOM 500
-#define PROGRESS_Y 512
-#define TRANSPORT_Y 572
-#define CHIP_Y 690
-#define HINT_Y 752
+// The band's height when the player has no blurred copy to size it from: the
+// R1 player's controls block, which is the copy's own height there.
+#define STRIP_H_DEFAULT 344
+// What the band holds, laid out from its bottom up so a taller band only adds
+// blur above the title.
+#define CONTROLS_H 300
+#define CONTROLS_BOTTOM 18
+#define TITLE_Y 0
+#define ARTIST_Y 44
+#define PROGRESS_Y 90
+#define TRANSPORT_Y 136
+#define CHIP_Y 252
+#define HEART_SIZE 56
+#define TOP_SHADE_H 76
 #define QUEUE_ROWS 40
-#define TITLE_W 380
 
 static lv_obj_t *saver;
 static lv_obj_t *backdrop_img; // a picture from the card, in Images mode
-static lv_obj_t *backdrop_dim;
+static lv_obj_t *art_box;		   // the artwork, everything above the band
+static lv_obj_t *art_img;
+static lv_obj_t *art_placeholder; // a note (or a radio) when there is no artwork
+static lv_obj_t *strip;			   // the blurred band the controls sit on
+static lv_obj_t *controls;		   // what the band carries
+static lv_obj_t *top_shade;		   // behind the time and battery
+static int strip_h;
 static lv_obj_t *status_time;
 static lv_obj_t *status_battery;
 static lv_obj_t *date_label;
-static lv_obj_t *source_label;
-static ui_cover_t cover;
-static lv_obj_t *meta;
 static lv_obj_t *title_label;
 static lv_obj_t *artist_label;
 static lv_obj_t *heart_btn;
 static ui_progress_t progress;
 static ui_transport_t transport;
 static lv_obj_t *queue_chip;
-static lv_obj_t *hint;
-static lv_obj_t *hint_label;
 static lv_obj_t *playing_group; // everything that needs a loaded track
 static lv_obj_t *empty_box;
 static lv_obj_t *lock_box;
@@ -104,7 +116,7 @@ static int screen_w, screen_h;
 // loader as the panel goes dark and is waiting by the time it comes back.
 // ---------------------------------------------------------------------------
 
-#define PICTURE_STRIP_H 250
+#define PICTURE_STRIP_H STRIP_H_DEFAULT
 
 static screensaver_source_t source;
 static cover_image_t image_pic, image_strip;
@@ -260,40 +272,38 @@ static void refresh_status(void) {
 	}
 }
 
-// Two lines at most for the title: measured, and cut with an ellipsis beyond.
-// Returns the height it takes so the cover can give way.
-static int set_title(const char *text) {
-	const lv_font_t *font = &font_ui_32;
-	lv_point_t size;
-	lv_text_get_size(&size, text, font, 0, 0, TITLE_W, LV_TEXT_FLAG_NONE);
-	int line = lv_font_get_line_height(font);
-	int lines = (size.y + line / 2) / line;
-	lv_label_set_text(title_label, text);
-	if (lines > 2) {
-		lv_label_set_long_mode(title_label, LV_LABEL_LONG_MODE_DOTS);
-		lv_obj_set_height(title_label, line * 2);
-		lines = 2;
-	} else {
-		lv_label_set_long_mode(title_label, LV_LABEL_LONG_MODE_WRAP);
-		lv_obj_set_height(title_label, LV_SIZE_CONTENT);
-	}
-	return lines < 1 ? line : line * lines;
+// Text over the picture is light whatever the theme: the band is always the
+// dark blurred copy, and the top shade is dark too. With nothing on screen
+// but the page colour (nothing loaded, no picture) the theme's ink is used.
+static void set_ink(bool over_art) {
+	lv_color_t main = over_art ? lv_color_white() : theme()->text_primary;
+	lv_color_t dim = over_art ? lv_color_make(0xD8, 0xD8, 0xD8) : theme()->text_secondary;
+	lv_obj_set_style_text_color(status_time, main, 0);
+	lv_obj_set_style_text_color(status_battery, main, 0);
+	lv_obj_set_style_text_color(date_label, dim, 0);
+	lv_obj_set_hidden(top_shade, !over_art);
 }
 
-static void set_cover_size(int size) {
-	if (size == cover.size) {
+// The band's height: the blurred copy's own, so the picture fills it exactly
+// and nothing is left over in the background colour.
+static void set_strip_height(int height) {
+	if (height < CONTROLS_H + CONTROLS_BOTTOM + 8 || height >= screen_h - 120) {
+		height = STRIP_H_DEFAULT;
+	}
+	if (height == strip_h) {
 		return;
 	}
-	cover.size = size;
-	lv_obj_set_size(cover.box, size, size);
-	lv_obj_set_size(cover.image, size, size);
-	lv_obj_set_pos(cover.box, (screen_w - size) / 2, COVER_TOP);
+	strip_h = height;
+	lv_obj_set_height(strip, strip_h);
+	lv_obj_align(strip, LV_ALIGN_BOTTOM_MID, 0, 0);
+	lv_obj_set_size(art_box, screen_w, screen_h - strip_h);
+	lv_obj_set_size(art_img, screen_w, screen_h - strip_h);
 }
 
 static void refresh_heart(const playback_snapshot_t *s) {
 	bool fav = !s->live && s->path[0] && library_fav_contains(s->path);
 	ui_icon_button_set_icon(heart_btn, fav ? &icon_heart_filled : &icon_heart_outline);
-	lv_obj_set_style_image_recolor(lv_obj_get_child(heart_btn, 0), fav ? theme()->accent : theme()->text_secondary, 0);
+	lv_obj_set_style_image_recolor(lv_obj_get_child(heart_btn, 0), fav ? theme()->accent : lv_color_white(), 0);
 	lv_obj_set_hidden(heart_btn, s->live || !s->path[0]);
 }
 
@@ -301,28 +311,15 @@ static void refresh_track(const playback_snapshot_t *s) {
 	bool loaded = s->loaded;
 	lv_obj_set_hidden(playing_group, !loaded);
 	lv_obj_set_hidden(empty_box, loaded);
-	lv_obj_set_hidden(queue_chip, !loaded || s->live);
+	lv_obj_set_hidden(queue_chip, !loaded || s->live || locked);
 	if (!loaded) {
 		return;
 	}
 
-	int title_h = set_title(s->title[0] ? s->title : tr("saver_unknown_track"));
-	lv_label_set_text(artist_label, s->artist[0] ? s->artist : "");
+	scrolltext_set(title_label, s->title[0] ? s->title : tr("saver_unknown_track"));
+	scrolltext_set(artist_label, s->artist[0] ? s->artist : "");
 	lv_obj_set_hidden(artist_label, !s->artist[0]);
 	refresh_heart(s);
-
-	// The block above the progress bar is anchored at its bottom, so a second
-	// title line pushes it up and the cover gives way -- the controls below
-	// never move.
-	int artist_h = s->artist[0] ? lv_font_get_line_height(&font_ui_22) + 4 : 0;
-	int meta_h = title_h + artist_h;
-	lv_obj_set_height(meta, meta_h);
-	lv_obj_set_y(meta, META_BOTTOM - meta_h);
-	int size = META_BOTTOM - meta_h - 24 - COVER_TOP;
-	set_cover_size(size > COVER_MAX ? COVER_MAX : (size < COVER_MIN ? COVER_MIN : size));
-
-	lv_label_set_text(source_label, s->live ? tr("saver_source_radio")
-										   : (s->spoken ? tr("saver_source_spoken") : tr("saver_source_local")));
 
 	ui_transport_set_jumps(&transport, s->spoken ? s->jump_back : 0, s->spoken ? s->jump_forward : 0);
 	// Skips with nowhere to go are disabled only when there truly is nothing:
@@ -331,20 +328,61 @@ static void refresh_track(const playback_snapshot_t *s) {
 	lv_obj_set_hidden(progress.box, s->live);
 }
 
+// Shows `pic` filling the box above the band, cropped rather than
+// letterboxed; NULL shows the placeholder.
+static void set_art(const lv_image_dsc_t *pic, const lv_image_dsc_t *placeholder_icon) {
+	if (placeholder_icon) {
+		lv_image_set_src(art_placeholder, placeholder_icon);
+	}
+	if (!pic || pic->header.w == 0 || pic->header.h == 0) {
+		lv_image_set_src(art_img, NULL);
+		lv_obj_set_hidden(art_img, true);
+		lv_obj_set_hidden(art_placeholder, false);
+		return;
+	}
+	lv_image_set_src(art_img, pic);
+	int box_h = lv_obj_get_height(art_box);
+	int32_t zw = (256 * screen_w) / (int32_t)pic->header.w;
+	int32_t zh = (256 * box_h) / (int32_t)pic->header.h;
+	lv_image_set_scale(art_img, (uint32_t)(zw > zh ? zw : zh));
+	lv_obj_set_hidden(art_img, false);
+	lv_obj_set_hidden(art_placeholder, true);
+}
+
+static void set_strip_picture(const lv_image_dsc_t *pic) {
+	if (pic) {
+		lv_obj_set_style_bg_image_src(strip, pic, 0);
+		lv_obj_set_style_bg_opa(strip, LV_OPA_TRANSP, 0);
+	} else {
+		// No blurred copy: a plain dark band carries the controls instead.
+		lv_obj_set_style_bg_image_src(strip, NULL, 0);
+		lv_obj_set_style_bg_color(strip, lv_color_make(0x10, 0x11, 0x13), 0);
+		lv_obj_set_style_bg_opa(strip, LV_OPA_COVER, 0);
+	}
+}
+
 static void refresh_art(const playback_snapshot_t *s) {
-	if (source == SCREENSAVER_SOURCE_IMAGES && image_pic.pixels) {
+	bool images = source == SCREENSAVER_SOURCE_IMAGES && image_pic.pixels;
+	if (images) {
+		// A photograph from the card fills the whole screen, and the band is
+		// the bottom of that same photograph, blurred.
 		lv_image_set_src(backdrop_img, &image_pic.dsc);
 		lv_obj_set_hidden(backdrop_img, false);
-		lv_obj_set_hidden(backdrop_dim, false);
+		lv_obj_set_hidden(art_box, true);
+		set_strip_height(image_strip.pixels ? (int)image_strip.dsc.header.h : STRIP_H_DEFAULT);
+		set_strip_picture(image_strip.pixels ? &image_strip.dsc : NULL);
 	} else {
 		lv_image_set_src(backdrop_img, NULL);
 		lv_obj_set_hidden(backdrop_img, true);
-		lv_obj_set_hidden(backdrop_dim, true);
+		// The band first: the artwork is scaled to whatever is left above it.
+		const lv_image_dsc_t *blurred = s->loaded ? player_backdrop_image() : NULL;
+		set_strip_height(blurred ? (int)blurred->header.h : STRIP_H_DEFAULT);
+		set_strip_picture(blurred);
+		lv_obj_set_hidden(art_box, !s->loaded);
+		set_art(s->loaded ? s->cover : NULL, s->live ? &icon_radio_player : &icon_music_note);
 	}
-	ui_cover_set(&cover, s->loaded ? s->cover : NULL);
-	if (cover.placeholder) {
-		lv_image_set_src(cover.placeholder, s->live ? &icon_radio_player : &icon_music_note);
-	}
+	lv_obj_set_hidden(strip, !s->loaded);
+	set_ink(images || s->loaded);
 }
 
 static void refresh_queue_chip(const playback_snapshot_t *s) {
@@ -357,15 +395,17 @@ static void queue_rebuild(void);
 
 static void refresh_lock(void) {
 	bool controls = !locked;
-	lv_obj_t *targets[] = {transport.prev, transport.play, transport.next, queue_chip, heart_btn};
+	lv_obj_t *targets[] = {transport.prev, transport.play, transport.next, heart_btn};
 	for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
 		// Not clickable rather than disabled: a press then lands on the saver
 		// itself, where the unlock swipe lives.
 		lv_obj_set_clickable(targets[i], controls);
 		lv_obj_set_style_opa(targets[i], controls ? LV_OPA_COVER : LV_OPA_40, 0);
 	}
+	// The lock note takes the Queue chip's place while the controls are inert.
+	const playback_snapshot_t *s = playback_model();
 	lv_obj_set_hidden(lock_box, !locked);
-	lv_obj_set_hidden(hint, locked);
+	lv_obj_set_hidden(queue_chip, locked || !s->loaded || s->live);
 }
 
 static void model_cb(const playback_snapshot_t *s, unsigned changes, void *user) {
@@ -561,7 +601,8 @@ static void finish_hide(void) {
 	lv_obj_set_y(saver, 0);
 	lv_timer_pause(clock_timer);
 	// Let go of the player's pixels and of the picture owned here.
-	ui_cover_set(&cover, NULL);
+	set_art(NULL, NULL);
+	set_strip_picture(NULL);
 	drop_image();
 	drop_next();
 	power_notify_activity();
@@ -616,12 +657,16 @@ bool screensaver_prepare(void) {
 }
 
 void screensaver_release_artwork(void) {
-	if (!cover.image) {
+	if (!art_img) {
 		return;
 	}
-	// Nothing here may still point at the player's buffers when it frees them;
-	// the model's ART change puts the next cover up.
-	ui_cover_set(&cover, NULL);
+	// Nothing here may still point at the player's buffers when it frees them
+	// -- the artwork or its blurred copy in the band; the model's ART change
+	// puts the next ones up.
+	set_art(NULL, NULL);
+	if (source != SCREENSAVER_SOURCE_IMAGES) {
+		set_strip_picture(NULL);
+	}
 }
 
 void screensaver_hide(void) {
@@ -709,17 +754,19 @@ static void drag_cb(lv_event_t *e) {
 // ---------------------------------------------------------------------------
 
 static lv_obj_t *build_lock_box(lv_obj_t *parent) {
-	// On the hint's line, which it replaces while the controls are inert.
+	// On the Queue chip's line, which it replaces while the controls are inert.
 	lv_obj_t *box = ui_box(parent);
-	lv_obj_set_size(box, screen_w, 40);
-	lv_obj_set_pos(box, 0, HINT_Y);
+	lv_obj_set_size(box, screen_w, 44);
+	lv_obj_set_pos(box, 0, CHIP_Y);
 	lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_column(box, 10, 0);
 	lv_obj_t *icon = lv_image_create(box);
 	lv_image_set_src(icon, &icon_lock);
-	lv_obj_add_style(icon, &theme_style_icon, 0);
-	ui_label(box, UI_TEXT_SUPPORT, tr("saver_swipe_to_unlock"));
+	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
+	lv_obj_set_style_image_recolor(icon, lv_color_white(), 0);
+	lv_obj_t *label = ui_label(box, UI_TEXT_SUPPORT, tr("saver_swipe_to_unlock"));
+	lv_obj_set_style_text_color(label, lv_color_white(), 0);
 	return box;
 }
 
@@ -764,73 +811,97 @@ void screensaver_init(gui_config_t *cfg) {
 	lv_obj_add_event_cb(saver, drag_cb, LV_EVENT_RELEASED, NULL);
 	lv_obj_add_event_cb(saver, drag_cb, LV_EVENT_PRESS_LOST, NULL);
 
+	// A photograph from the card (Images mode): the whole screen.
 	backdrop_img = lv_image_create(saver);
 	lv_obj_set_pos(backdrop_img, 0, 0);
 	lv_obj_set_clickable(backdrop_img, false);
 	lv_obj_set_hidden(backdrop_img, true);
-	backdrop_dim = ui_box(saver);
-	lv_obj_set_size(backdrop_dim, screen_w, screen_h);
-	lv_obj_set_style_bg_color(backdrop_dim, lv_color_black(), 0);
-	lv_obj_set_style_bg_opa(backdrop_dim, LV_OPA_60, 0);
-	lv_obj_set_hidden(backdrop_dim, true);
 
-	// The status line: time and battery, then the date and what is playing.
+	// The track's artwork, above the band. Clipped to its box, so the scaled
+	// picture is cropped at the band's edge rather than drawn under it.
+	art_box = ui_box(saver);
+	lv_obj_set_pos(art_box, 0, 0);
+	lv_obj_set_size(art_box, screen_w, screen_h - STRIP_H_DEFAULT);
+	lv_obj_set_style_bg_color(art_box, theme()->cover_bg, 0);
+	lv_obj_set_style_bg_opa(art_box, LV_OPA_COVER, 0);
+	lv_obj_set_clickable(art_box, false);
+	art_placeholder = lv_image_create(art_box);
+	lv_image_set_src(art_placeholder, &icon_music_note);
+	lv_obj_add_style(art_placeholder, &theme_style_icon, 0);
+	lv_image_set_scale(art_placeholder, 512);
+	lv_obj_center(art_placeholder);
+	art_img = lv_image_create(art_box);
+	lv_obj_set_size(art_img, screen_w, screen_h - STRIP_H_DEFAULT);
+	lv_obj_set_pos(art_img, 0, 0);
+	lv_obj_set_clickable(art_img, false);
+	lv_obj_set_hidden(art_img, true);
+
+	// The shade that keeps the time readable over a white sleeve.
+	top_shade = ui_box(saver);
+	lv_obj_set_size(top_shade, screen_w, TOP_SHADE_H);
+	lv_obj_set_style_bg_color(top_shade, lv_color_black(), 0);
+	lv_obj_set_style_bg_opa(top_shade, LV_OPA_50, 0);
+	lv_obj_set_style_bg_grad_color(top_shade, lv_color_black(), 0);
+	lv_obj_set_style_bg_main_opa(top_shade, LV_OPA_50, 0);
+	lv_obj_set_style_bg_grad_opa(top_shade, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_bg_grad_dir(top_shade, LV_GRAD_DIR_VER, 0);
+	lv_obj_set_clickable(top_shade, false);
+
+	// The status line: time and battery, and the date under the time.
 	status_time = clocklabel_create(saver, &font_ui_18, 18, &font_ui_14, 14);
 	lv_obj_add_style(status_time, &theme_style_text, 0);
 	lv_obj_set_pos(status_time, UI_MARGIN, 10);
 	status_battery = ui_label(saver, UI_TEXT_SUPPORT, "");
 	lv_obj_align(status_battery, LV_ALIGN_TOP_RIGHT, -UI_MARGIN, 10);
-
 	date_label = ui_label(saver, UI_TEXT_CAPTION, "");
 	lv_obj_set_pos(date_label, UI_MARGIN, 38);
-	source_label = ui_label(saver, UI_TEXT_CAPTION, "");
-	lv_obj_set_style_text_color(source_label, theme()->accent, 0);
-	lv_obj_align(source_label, LV_ALIGN_TOP_RIGHT, -UI_MARGIN, 38);
 
 	playing_group = ui_box(saver);
 	lv_obj_set_size(playing_group, screen_w, screen_h);
 
-	ui_cover_create(playing_group, COVER_MAX, 10, &cover);
-	lv_obj_set_pos(cover.box, (screen_w - COVER_MAX) / 2, COVER_TOP);
+	// The band: the blurred copy as its background, sized to that picture.
+	strip = ui_box(playing_group);
+	lv_obj_set_width(strip, screen_w);
+	strip_h = 0;
+	set_strip_height(STRIP_H_DEFAULT);
+	set_strip_picture(NULL);
 
-	meta = ui_box(playing_group);
-	lv_obj_set_width(meta, screen_w - 2 * UI_MARGIN);
-	lv_obj_set_pos(meta, UI_MARGIN, META_BOTTOM - 80);
-	title_label = ui_label(meta, UI_TEXT_TITLE, "");
-	lv_obj_set_width(title_label, TITLE_W);
-	lv_obj_set_pos(title_label, 0, 0);
-	artist_label = ui_label(meta, UI_TEXT_BODY, "");
-	lv_obj_add_style(artist_label, &theme_style_text_dim, 0);
-	lv_obj_set_width(artist_label, TITLE_W);
-	lv_label_set_long_mode(artist_label, LV_LABEL_LONG_MODE_DOTS);
-	lv_obj_set_align(artist_label, LV_ALIGN_BOTTOM_LEFT);
-	heart_btn = ui_icon_button(meta, &icon_heart_outline, 56, UI_BUTTON_PLAIN, heart_cb, NULL);
-	lv_obj_set_align(heart_btn, LV_ALIGN_BOTTOM_RIGHT);
-	lv_obj_set_style_translate_x(heart_btn, 12, 0);
+	controls = ui_box(strip);
+	lv_obj_set_size(controls, screen_w, CONTROLS_H);
+	lv_obj_align(controls, LV_ALIGN_BOTTOM_MID, 0, -CONTROLS_BOTTOM);
 
-	ui_progress_create(playing_group, &progress);
+	// Title and artist: one line each, scrolling when they do not fit, with
+	// the heart beside them -- a long name never pushes anything around.
+	int text_w = screen_w - 2 * UI_MARGIN - HEART_SIZE - 8;
+	title_label = ui_label(controls, UI_TEXT_TITLE, "");
+	lv_obj_set_width(title_label, text_w);
+	lv_obj_set_pos(title_label, UI_MARGIN, TITLE_Y);
+	lv_obj_set_style_text_color(title_label, lv_color_white(), 0);
+	scrolltext_apply(title_label);
+	artist_label = ui_label(controls, UI_TEXT_BODY, "");
+	lv_obj_set_width(artist_label, text_w);
+	lv_obj_set_pos(artist_label, UI_MARGIN, ARTIST_Y);
+	lv_obj_set_style_text_color(artist_label, lv_color_make(0xD8, 0xD8, 0xD8), 0);
+	scrolltext_apply(artist_label);
+	heart_btn = ui_icon_button(controls, &icon_heart_outline, HEART_SIZE, UI_BUTTON_PLAIN, heart_cb, NULL);
+	lv_obj_set_pos(heart_btn, screen_w - UI_MARGIN - HEART_SIZE + 12, TITLE_Y + 8);
+
+	ui_progress_create(controls, &progress);
 	lv_obj_set_width(progress.box, screen_w - 2 * UI_MARGIN);
 	lv_obj_set_pos(progress.box, UI_MARGIN, PROGRESS_Y);
+	lv_obj_set_style_text_color(progress.elapsed, lv_color_make(0xD8, 0xD8, 0xD8), 0);
+	lv_obj_set_style_text_color(progress.total, lv_color_make(0xD8, 0xD8, 0xD8), 0);
+	lv_obj_set_style_bg_color(progress.bar, lv_color_white(), 0);
+	lv_obj_set_style_bg_opa(progress.bar, LV_OPA_30, 0);
 
-	ui_transport_create(playing_group, &transport);
+	ui_transport_create(controls, &transport);
 	lv_obj_set_pos(transport.row, 0, TRANSPORT_Y);
 	lv_obj_set_width(transport.row, screen_w);
 
-	queue_chip = ui_chip(saver, &icon_queue_small, tr("saver_queue"), queue_open_cb, NULL);
+	queue_chip = ui_chip(controls, &icon_queue_small, tr("saver_queue"), queue_open_cb, NULL);
 	lv_obj_align(queue_chip, LV_ALIGN_TOP_MID, 0, CHIP_Y);
 
-	hint = ui_box(saver);
-	lv_obj_set_size(hint, screen_w, 40);
-	lv_obj_set_pos(hint, 0, HINT_Y);
-	lv_obj_set_flex_flow(hint, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_flex_align(hint, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_t *chev = lv_image_create(hint);
-	lv_image_set_src(chev, &icon_swipe_up);
-	lv_obj_add_style(chev, &theme_style_icon, 0);
-	lv_obj_set_style_image_opa(chev, LV_OPA_60, 0);
-	hint_label = ui_label(hint, UI_TEXT_CAPTION, tr("saver_swipe_to_return"));
-
-	lock_box = build_lock_box(saver);
+	lock_box = build_lock_box(controls);
 	lv_obj_set_hidden(lock_box, true);
 
 	// Nothing loaded: say so, and give the obvious way out. No fictitious

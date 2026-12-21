@@ -69,7 +69,11 @@ static lv_obj_t *play_btn;
 static lv_obj_t *play_btn_icon;
 static lv_obj_t *song_title_label;
 static lv_obj_t *song_artist_label;
-static lv_obj_t *format_label; // "16/44.1 FLAC", right of the artist line
+static lv_obj_t *format_label; // "16/44.1 FLAC", beside the queue position under the bar
+// Where the format line lives in the R1 arrangement: the middle of the row
+// under the bar, beside the queue position. Beside the artist it took a fixed
+// hundred-odd pixels off every title and artist, and a long artist ran into it.
+static lv_obj_t *format_home;
 static lv_obj_t *fav_btn_obj;  // the button it sits on, hidden on a book
 static lv_obj_t *controls_row; // transport row: where the ellipsis lives, and the star in Studio
 static lv_obj_t *fav_btn_icon; // the star above it
@@ -1012,7 +1016,7 @@ static void set_over_cover(bool on) {
 	// The accent disc with on-accent ink: the same play button as the
 	// screensaver and the control centre.
 	if (play_btn) {
-		lv_obj_set_style_bg_color(play_btn, theme()->accent, 0);
+		theme_fill(play_btn, theme()->accent);
 		lv_obj_set_style_bg_opa(play_btn, LV_OPA_COVER, 0);
 	}
 	if (play_btn_icon) {
@@ -2790,9 +2794,10 @@ static void studio_take_back(void) {
 		// The picture at full width comes back, and the note with it when there
 		// is no picture. studio_up is already down, so cover_show() agrees.
 		cover_show(current_cover.pixels != NULL);
-		if (format_label && song_side_obj) {
-			lv_obj_set_parent(format_label, song_side_obj);
-			lv_obj_set_style_text_align(format_label, LV_TEXT_ALIGN_RIGHT, 0);
+		if (format_label && format_home) {
+			lv_obj_set_parent(format_label, format_home);
+			lv_obj_set_width(format_label, LV_SIZE_CONTENT);
+			lv_obj_set_style_text_align(format_label, LV_TEXT_ALIGN_LEFT, 0);
 		}
 		// The marks go back to the corner of the artwork they share with every
 		// other arrangement.
@@ -3519,6 +3524,11 @@ static void player_refresh_theme(void) {
 
 	lv_obj_set_style_bg_color(cover_panel, theme()->cover_bg, 0);
 	lv_obj_set_style_image_recolor(cover_placeholder_icon, theme()->text_secondary, 0);
+	// The header's menu glyph and the star are coloured by hand too.
+	if (more_btn_icon && lv_obj_get_parent(more_btn_obj) == player_screen) {
+		lv_obj_set_style_image_recolor(more_btn_icon, theme()->text_primary, 0);
+	}
+	update_fav_button();
 	// The backdrop over a loaded cover is always the dark treatment -- same
 	// look in both themes; only the no-cover panel follows the theme.
 	cover_set_backdrop_light(false);
@@ -5162,6 +5172,7 @@ static void r1_round(lv_obj_t *btn, int size, bool accent) {
 	lv_obj_set_style_shadow_width(btn, 0, 0);
 	if (accent) {
 		lv_obj_add_style(btn, &theme_style_accent_bg, 0);
+		theme_ink_fill(btn, true);
 	} else {
 		lv_obj_add_style(btn, &theme_style_elevated, 0);
 		lv_obj_add_style(btn, &theme_style_card_pressed, LV_STATE_PRESSED);
@@ -5293,7 +5304,10 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_style_pad_all(song_info, 0, 0);
 	lv_obj_set_style_pad_column(song_info, 10, 0);
 	lv_obj_set_flex_flow(song_info, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(song_info, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	// The star at the top, beside the title line it belongs to: centred on the
+	// row it sat between the title and the artist, and the title lowered to
+	// meet it ran into the artist.
+	lv_obj_set_flex_align(song_info, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	lv_obj_set_scrollable(song_info, false);
 	// Every time the row is laid out (a new text size, the star shown or
 	// hidden, the row coming back from another arrangement) the title is lined
@@ -5307,6 +5321,7 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_style_bg_opa(song_text, 0, 0);
 	lv_obj_set_style_border_width(song_text, 0, 0);
 	lv_obj_set_style_pad_all(song_text, 0, 0);
+	lv_obj_set_style_pad_row(song_text, 4, 0); // title and artist apart, not stacked flush
 	lv_obj_set_flex_flow(song_text, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_scrollable(song_text, false);
 
@@ -5462,14 +5477,28 @@ void player_init(gui_config_t *cfg) {
 
 	// Between them, in the middle the two clocks left empty. Dimmer than they
 	// are: it is a bearing, not a reading.
-	queue_position_label = lv_label_create(below_slider_group);
+	// The queue position and the stream format share it, side by side.
+	format_home = lv_obj_create(below_slider_group);
+	lv_obj_remove_style_all(format_home);
+	lv_obj_set_size(format_home, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_set_flex_flow(format_home, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(format_home, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_style_pad_column(format_home, 12, 0);
+	lv_obj_set_align(format_home, LV_ALIGN_CENTER);
+	lv_obj_set_scrollable(format_home, false);
+	lv_obj_set_clickable(format_home, false);
+
+	queue_position_label = lv_label_create(format_home);
 	lv_label_set_text(queue_position_label, "");
 	lv_obj_add_style(queue_position_label, &theme_style_text_dim, 0);
 	// A step below the clocks either side of it, as well as dimmer: it is a
 	// bearing and they are the reading, and at the same size the three read as
 	// one row of equals.
 	lv_obj_set_style_text_font(queue_position_label, &font_ui_18, 0);
-	lv_obj_set_align(queue_position_label, LV_ALIGN_CENTER);
+
+	if (format_label) {
+		lv_obj_set_parent(format_label, format_home);
+	}
 
 	// Transport: prev, play/pause, next -- with the repeat toggle parked on
 	// the left, out of the way of the transport controls.

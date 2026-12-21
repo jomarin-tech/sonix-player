@@ -285,10 +285,12 @@ void dock_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_font(mini_title, &font_ui_20, 0);
 	lv_obj_set_width(mini_title, lv_pct(100));
 	lv_label_set_long_mode(mini_title, LV_LABEL_LONG_MODE_DOTS);
+	ui_label_lines(mini_title, 1);
 	mini_artist = ui_label(text, UI_TEXT_SUPPORT, "");
 	lv_obj_set_style_text_font(mini_artist, &font_ui_16, 0);
 	lv_obj_set_width(mini_artist, lv_pct(100));
 	lv_label_set_long_mode(mini_artist, LV_LABEL_LONG_MODE_DOTS);
+	ui_label_lines(mini_artist, 1);
 
 	// 56 px targets inside a 64 px card: they consume their own taps, so a
 	// press on them never also opens the player.

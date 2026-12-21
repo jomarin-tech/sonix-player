@@ -230,7 +230,7 @@ static void paint_dots(void) {
 	for (int i = 0; i < METRONOME_BEATS_MAX; i++) {
 		lv_obj_set_hidden(dots[i], i >= beats);
 		bool lit = i == lit_beat;
-		lv_obj_set_style_bg_color(dots[i], lit ? theme()->accent : theme()->text_secondary, 0);
+		theme_fill(dots[i], lit ? theme()->accent : theme()->text_secondary);
 		lv_obj_set_style_bg_opa(dots[i], lit ? LV_OPA_COVER : LV_OPA_40, 0);
 	}
 }
@@ -438,7 +438,7 @@ static void refresh_theme(void) {
 		lv_obj_set_style_bg_color(pill_btns[i], t->surface_pressed, 0);
 		lv_obj_set_style_text_color(pill_labels[i], t->text_primary, 0);
 	}
-	lv_obj_set_style_bg_color(play_btn, t->accent, 0);
+	theme_fill(play_btn, t->accent);
 	theme_apply_slider_knob(slider);
 	paint_dots();
 	lv_obj_invalidate(drawing);

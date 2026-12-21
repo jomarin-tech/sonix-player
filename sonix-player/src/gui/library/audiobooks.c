@@ -17,6 +17,7 @@
 #include "src/gui/shell/popover.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
+#include "src/gui/shell/components.h"
 #include "src/gui/shell/theme.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
@@ -784,6 +785,7 @@ static void build_books_page(gui_config_t *cfg) {
 		lv_obj_set_size(row->playmark, PLAYMARK_WIDTH, PLAYMARK_HEIGHT);
 		lv_obj_align(row->playmark, LV_ALIGN_LEFT_MID, PLAYMARK_INSET - ROW_PAD, 0);
 		lv_obj_add_style(row->playmark, &theme_style_accent_bg, 0);
+		theme_ink_fill(row->playmark, true);
 		lv_obj_set_style_radius(row->playmark, LV_RADIUS_CIRCLE, 0);
 		lv_obj_set_style_border_width(row->playmark, 0, 0);
 		lv_obj_set_style_shadow_width(row->playmark, 0, 0);
@@ -1349,8 +1351,8 @@ static void paint_choice(lv_obj_t *btn, bool on) {
 	if (!btn) {
 		return;
 	}
-	lv_obj_set_style_bg_color(btn, on ? theme()->accent : theme()->surface_pressed, 0);
-	lv_obj_set_style_text_color(lv_obj_get_child(btn, 0), on ? lv_color_white() : theme()->text_primary, 0);
+	theme_fill(btn, on ? theme()->accent : theme()->surface_pressed);
+	lv_obj_set_style_text_color(lv_obj_get_child(btn, 0), on ? theme()->on_accent : theme()->text_primary, 0);
 }
 
 static void refresh_control_buttons(void) {
@@ -1549,7 +1551,7 @@ static lv_obj_t *scan_make_button(const char *text, lv_color_t colour, lv_event_
 	lv_obj_set_size(button, 240, 68);
 	lv_obj_align(button, LV_ALIGN_BOTTOM_MID, 0, -(cfg->padding * 2));
 	lv_obj_add_style(button, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_bg_color(button, colour, 0);
+	theme_fill(button, colour);
 	lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
 	lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
@@ -1558,7 +1560,7 @@ static lv_obj_t *scan_make_button(const char *text, lv_color_t colour, lv_event_
 	lv_obj_t *label = lv_label_create(button);
 	lv_label_set_text(label, tr(text));
 	lv_obj_set_style_text_font(label, &font_ui_24, 0);
-	lv_obj_set_style_text_color(label, lv_color_white(), 0);
+	lv_obj_set_style_text_color(label, theme_ink_on(colour), 0);
 	lv_obj_center(label);
 
 	return button;

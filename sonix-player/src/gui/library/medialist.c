@@ -2493,7 +2493,7 @@ static void index_theme_refresh(void) {
 			lv_obj_set_style_bg_color(panels[i]->index_bar, theme()->surface, 0);
 		}
 		if (panels[i]->index_hint) {
-			lv_obj_set_style_bg_color(panels[i]->index_hint, theme()->accent, 0);
+			theme_fill(panels[i]->index_hint, theme()->accent);
 		}
 		reorder_icon_paint(panels[i]);
 	}
@@ -2544,7 +2544,7 @@ static void index_build(panel_t *p, gui_config_t *cfg) {
 	lv_obj_remove_style_all(p->index_hint);
 	lv_obj_set_size(p->index_hint, 132, 124);
 	lv_obj_align(p->index_hint, LV_ALIGN_CENTER, 0, 0);
-	lv_obj_set_style_bg_color(p->index_hint, theme()->accent, 0);
+	theme_fill(p->index_hint, theme()->accent);
 	lv_obj_set_style_bg_opa(p->index_hint, LV_OPA_90, 0);
 	lv_obj_set_style_radius(p->index_hint, 26, 0);
 	lv_obj_set_scrollable(p->index_hint, false);
@@ -2554,7 +2554,7 @@ static void index_build(panel_t *p, gui_config_t *cfg) {
 	p->index_hint_label = lv_label_create(p->index_hint);
 	lv_label_set_text(p->index_hint_label, "");
 	lv_obj_set_style_text_font(p->index_hint_label, &font_ui_64_bold, 0);
-	lv_obj_set_style_text_color(p->index_hint_label, lv_color_white(), 0);
+	lv_obj_set_style_text_color(p->index_hint_label, theme()->on_accent, 0);
 	lv_obj_center(p->index_hint_label);
 
 	index_guard_note(p);
@@ -2788,6 +2788,7 @@ static void drop_line_show(panel_t *p, int before_index) {
 		lv_obj_set_style_shadow_width(drop_line, 0, 0);
 		lv_obj_set_style_pad_all(drop_line, 0, 0);
 		lv_obj_add_style(drop_line, &theme_style_accent_bg, 0);
+		theme_ink_fill(drop_line, true);
 		lv_obj_set_style_radius(drop_line, 2, 0);
 	} else if (lv_obj_get_parent(drop_line) != p->body) {
 		lv_obj_set_parent(drop_line, p->body);
@@ -3954,6 +3955,7 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 		lv_obj_set_size(row->playmark, PLAYMARK_WIDTH, PLAYMARK_HEIGHT);
 		lv_obj_align(row->playmark, LV_ALIGN_LEFT_MID, PLAYMARK_INSET - ROW_PAD, 0);
 		lv_obj_add_style(row->playmark, &theme_style_accent_bg, 0);
+		theme_ink_fill(row->playmark, true);
 		lv_obj_set_style_radius(row->playmark, LV_RADIUS_CIRCLE, 0);
 		lv_obj_set_style_border_width(row->playmark, 0, 0);
 		lv_obj_set_style_shadow_width(row->playmark, 0, 0);
@@ -4255,8 +4257,8 @@ static void head_paint(panel_t *p) {
 		if (i == 1) {
 			// Filled: the accent with white type, or the ink with the page's
 			// colour cut out of it.
-			lv_obj_set_style_bg_color(button, t ? p->tint_ink : theme()->accent, 0);
-			lv_obj_set_style_text_color(inside, t ? p->tint_bg : lv_color_white(), 0);
+			theme_fill(button, t ? p->tint_ink : theme()->accent);
+			lv_obj_set_style_text_color(inside, t ? p->tint_bg : theme()->on_accent, 0);
 		} else {
 			local_color(inside, LV_STYLE_IMAGE_RECOLOR, 0, t, p->tint_ink);
 		}

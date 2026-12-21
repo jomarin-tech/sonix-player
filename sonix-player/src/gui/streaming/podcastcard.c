@@ -23,6 +23,7 @@
 #include "src/gui/shell/spinner.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/tabbar.h"
+#include "src/gui/shell/components.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
 #include "src/gui/streaming/podcastpage.h"
@@ -1899,7 +1900,7 @@ static void build_rows(page_t *p, int width) {
 		lv_obj_set_size(row->dot, 12, 12);
 		lv_obj_set_style_radius(row->dot, LV_RADIUS_CIRCLE, 0);
 		lv_obj_set_style_bg_opa(row->dot, LV_OPA_COVER, 0);
-		lv_obj_set_style_bg_color(row->dot, theme()->accent, 0);
+		theme_fill(row->dot, theme()->accent);
 		lv_obj_center(row->dot);
 		lv_obj_set_event_bubble(row->dot, true);
 
@@ -1991,14 +1992,14 @@ static void repaint_page(page_t *p) {
 		if (!p->rows[i].button) {
 			continue;
 		}
-		lv_obj_set_style_bg_color(p->rows[i].dot, theme()->accent, 0);
+		theme_fill(p->rows[i].dot, theme()->accent);
 		lv_obj_set_style_arc_color(p->rows[i].arc, theme()->surface_pressed, LV_PART_MAIN);
 		lv_obj_set_style_arc_color(p->rows[i].arc, theme()->accent, LV_PART_INDICATOR);
 		lv_obj_set_style_bg_color(p->rows[i].bar, theme()->surface_pressed, LV_PART_MAIN);
 		lv_obj_set_style_bg_color(p->rows[i].bar, theme()->accent, LV_PART_INDICATOR);
 	}
 	if (p->resume_btn) {
-		lv_obj_set_style_bg_color(p->resume_btn, theme()->accent, 0);
+		theme_fill(p->resume_btn, theme()->accent);
 	}
 	if (p->page) {
 		paint_pills(p);
@@ -2194,6 +2195,7 @@ static void build_page(page_t *p, gui_config_t *cfg) {
 		lv_obj_add_style(p->hero_author, &theme_style_text_dim, 0);
 		lv_obj_set_style_text_font(p->hero_author, &font_ui_18, 0);
 		lv_label_set_text(p->hero_author, "");
+		ui_label_lines(p->hero_author, 1);
 	}
 
 	p->hero_counts = lv_label_create(texts);
@@ -2219,19 +2221,19 @@ static void build_page(page_t *p, gui_config_t *cfg) {
 	lv_obj_set_style_radius(p->resume_btn, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_shadow_width(p->resume_btn, 0, 0);
 	lv_obj_set_style_border_width(p->resume_btn, 0, 0);
-	lv_obj_set_style_bg_color(p->resume_btn, theme()->accent, 0);
+	theme_fill(p->resume_btn, theme()->accent);
 	lv_obj_set_style_pad_column(p->resume_btn, 8, 0);
 	lv_obj_set_flex_flow(p->resume_btn, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(p->resume_btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_add_event_cb(p->resume_btn, resume_cb, LV_EVENT_CLICKED, p);
 	lv_obj_t *play_icon = lv_image_create(p->resume_btn);
 	lv_image_set_src(play_icon, &icon_play_small);
-	lv_obj_set_style_image_recolor(play_icon, lv_color_white(), 0);
+	lv_obj_set_style_image_recolor(play_icon, theme()->on_accent, 0);
 	lv_obj_set_style_image_recolor_opa(play_icon, LV_OPA_COVER, 0);
 	lv_obj_t *play_label = lv_label_create(p->resume_btn);
 	lv_label_set_text(play_label, tr("podcast_resume_listening"));
 	lv_obj_set_style_text_font(play_label, &font_ui_22, 0);
-	lv_obj_set_style_text_color(play_label, lv_color_white(), 0);
+	lv_obj_set_style_text_color(play_label, theme()->on_accent, 0);
 	lv_obj_set_hidden(p->resume_btn, true);
 
 	if (!p->feed) {
@@ -2287,6 +2289,7 @@ static void build_page(page_t *p, gui_config_t *cfg) {
 	lv_obj_set_style_radius(p->sel_action_btn, LV_RADIUS_CIRCLE, 0);
 	if (p->feed) {
 		lv_obj_add_style(p->sel_action_btn, &theme_style_accent_bg, 0);
+		theme_ink_fill(p->sel_action_btn, true);
 	} else {
 		lv_obj_set_style_bg_color(p->sel_action_btn, lv_color_make(224, 27, 36), 0);
 		lv_obj_set_style_bg_color(p->sel_action_btn, lv_color_make(192, 28, 40), LV_STATE_PRESSED);
@@ -2299,7 +2302,7 @@ static void build_page(page_t *p, gui_config_t *cfg) {
 	lv_obj_add_event_cb(p->sel_action_btn, sel_action_cb, LV_EVENT_CLICKED, p);
 	lv_obj_t *action_icon = lv_image_create(p->sel_action_btn);
 	lv_image_set_src(action_icon, p->feed ? &icon_download : &icon_trash);
-	lv_obj_set_style_image_recolor(action_icon, lv_color_white(), 0);
+	lv_obj_set_style_image_recolor(action_icon, theme()->on_accent, 0);
 	lv_obj_set_style_image_recolor_opa(action_icon, LV_OPA_COVER, 0);
 	lv_obj_center(action_icon);
 	lv_obj_set_hidden(p->sel_action_btn, true);

@@ -2262,6 +2262,7 @@ static void stepper_button(lv_obj_t *parent, const char *glyph, int which, bool 
 	lv_obj_t *btn = lv_btn_create(parent);
 	lv_obj_set_size(btn, 56, 56);
 	lv_obj_add_style(btn, &theme_style_accent_bg, 0);
+	theme_ink_fill(btn, true);
 	lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_border_width(btn, 0, 0);
 	lv_obj_set_style_shadow_width(btn, 0, 0);
@@ -2270,7 +2271,7 @@ static void stepper_button(lv_obj_t *parent, const char *glyph, int which, bool 
 
 	lv_obj_t *label = lv_label_create(btn);
 	lv_label_set_text(label, glyph);
-	lv_obj_set_style_text_color(label, lv_color_white(), 0);
+	lv_obj_set_style_text_color(label, theme()->on_accent, 0);
 	lv_obj_set_style_text_font(label, &font_ui_24, 0);
 	lv_obj_center(label);
 }
@@ -2401,7 +2402,7 @@ static void turn_row(lv_obj_t *parent, int index, const lv_image_dsc_t *icon, co
 	lv_obj_set_width(row, lv_pct(100));
 	lv_obj_set_height(row, 76);
 	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_bg_color(row, theme()->accent, 0);
+	theme_fill(row, theme()->accent);
 	lv_obj_set_style_radius(row, 12, 0);
 	lv_obj_set_style_border_width(row, 0, 0);
 	lv_obj_set_style_shadow_width(row, 0, 0);

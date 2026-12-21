@@ -89,10 +89,10 @@ static void dst_paint(void) {
 			continue;
 		}
 		bool active = (i == 1) == on;
-		lv_obj_set_style_bg_color(dst_pills[i], active ? theme()->accent : theme()->surface_pressed, 0);
+		theme_fill(dst_pills[i], active ? theme()->accent : theme()->surface_pressed);
 		lv_obj_t *label = lv_obj_get_child(dst_pills[i], 0);
 		if (label) {
-			lv_obj_set_style_text_color(label, active ? lv_color_white() : theme()->text_primary, 0);
+			lv_obj_set_style_text_color(label, active ? theme()->on_accent : theme()->text_primary, 0);
 		}
 	}
 }
@@ -848,7 +848,7 @@ static void timeset_refresh_theme(void) {
 	// And the pill: its fill is set by hand when the page is built, so it holds
 	// whichever accent was live then.
 	if (confirm_btn) {
-		lv_obj_set_style_bg_color(confirm_btn, theme()->accent, 0);
+		theme_fill(confirm_btn, theme()->accent);
 	}
 
 	tabbar_set_active(&mode_tabs, clock_auto_enabled() ? MODE_AUTOMATIC : MODE_MANUAL);
@@ -1211,7 +1211,7 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_set_size(confirm, 230, 64);
 	lv_obj_add_style(confirm, &theme_style_card, 0);
 	lv_obj_add_style(confirm, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_bg_color(confirm, theme()->accent, 0);
+	theme_fill(confirm, theme()->accent);
 	lv_obj_set_style_radius(confirm, LV_RADIUS_CIRCLE, 0); // Adwaita pill button
 	lv_obj_set_style_shadow_width(confirm, 0, 0);
 	lv_obj_add_event_cb(confirm, confirm_cb, LV_EVENT_CLICKED, NULL);
@@ -1219,7 +1219,7 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_t *confirm_label = lv_label_create(confirm);
 	lv_label_set_text(confirm_label, tr("confirm"));
 	lv_obj_set_style_text_font(confirm_label, &font_ui_24, 0);
-	lv_obj_set_style_text_color(confirm_label, lv_color_white(), 0);
+	lv_obj_set_style_text_color(confirm_label, theme()->on_accent, 0);
 	lv_obj_center(confirm_label);
 
 	build_timezone_panel(cfg);

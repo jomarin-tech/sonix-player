@@ -14,6 +14,7 @@
 #include "src/system/playback/device_state.h"
 #include "src/gui/shell/main_menu.h"
 #include "src/gui/shell/custom_theme.h"
+#include "src/gui/shell/theme.h"
 #include "src/gui/settings/settings.h"
 #include "src/gui/settings/screensaver.h"
 #include "src/system/audio/alsa-controls.h"
@@ -23,6 +24,8 @@
 #include "src/system/device/system.h"
 #include "src/system/image/png_write.h"
 #include "lvgl/src/misc/lv_timer_private.h"
+#include "lvgl/src/display/lv_display_private.h"
+#include <math.h>
 
 #include <mach-o/dyld.h>
 
@@ -188,6 +191,92 @@ static void key_edge(SDL_Keycode sym, bool down) {
 	check(SDL_PushEvent(&event) == 1, "SDL keyboard input");
 }
 
+// --- contrast audit -------------------------------------------------------
+//
+// For "contrast NAME" in a tour: every visible label and recoloured icon on
+// every built screen, against the background actually behind it (the nearest
+// ancestor that paints a mostly opaque fill). Pairs under 3:1 are printed --
+// white text on the lime accent is about 1.3:1.
+
+static double channel_lin(uint8_t v) {
+	double c = v / 255.0;
+	return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+static double luminance(lv_color_t c) {
+	return 0.2126 * channel_lin(c.red) + 0.7152 * channel_lin(c.green) + 0.0722 * channel_lin(c.blue);
+}
+
+static double contrast(lv_color_t a, lv_color_t b) {
+	double la = luminance(a), lb = luminance(b);
+	return la > lb ? (la + 0.05) / (lb + 0.05) : (lb + 0.05) / (la + 0.05);
+}
+
+static bool shown(lv_obj_t *o) {
+	for (; o; o = lv_obj_get_parent(o)) {
+		if (lv_obj_is_hidden(o) || lv_obj_get_style_opa(o, 0) < LV_OPA_50) return false;
+	}
+	return true;
+}
+
+// The fill behind `o`, and the object that paints it. False when an image or
+// nothing at all is behind it, which this cannot judge.
+static bool backdrop(lv_obj_t *o, lv_color_t *out, lv_obj_t **painter) {
+	for (lv_obj_t *p = o; p; p = lv_obj_get_parent(p)) {
+		if (p != o && lv_obj_check_type(p, &lv_image_class)) return false;
+		if (lv_obj_get_style_bg_image_src(p, 0)) return false;
+		if (lv_obj_get_style_bg_opa(p, 0) >= LV_OPA_70) {
+			*out = lv_obj_get_style_bg_color(p, 0);
+			*painter = p;
+			return true;
+		}
+	}
+	return false;
+}
+
+static int contrast_found;
+
+static void contrast_walk(lv_obj_t *o, int screen, const char *name) {
+	if (!shown(o)) return;
+	lv_color_t fg, bg;
+	lv_obj_t *painter = NULL;
+	const char *what = NULL;
+	char text[64] = "";
+	if (lv_obj_check_type(o, &lv_label_class)) {
+		const char *t = lv_label_get_text(o);
+		if (t && t[0] && lv_obj_get_style_text_opa(o, 0) >= LV_OPA_70) {
+			fg = lv_obj_get_style_text_color(o, 0);
+			what = "text";
+			snprintf(text, sizeof(text), "%s", t);
+		}
+	} else if (lv_obj_check_type(o, &lv_image_class) && lv_obj_get_style_image_recolor_opa(o, 0) >= LV_OPA_70) {
+		fg = lv_obj_get_style_image_recolor(o, 0);
+		what = "icon";
+	}
+	if (what && lv_obj_get_width(o) > 0 && lv_obj_get_height(o) > 0 && backdrop(o, &bg, &painter)) {
+		double r = contrast(fg, bg);
+		if (r < 3.0) {
+			contrast_found++;
+			for (char *c = text; *c; c++) if (*c == '\n') *c = ' ';
+			lv_area_t at;
+			lv_obj_get_coords(o, &at);
+			printf("tour: contrast %s screen=%d %s %.2f:1 fg=#%02x%02x%02x bg=#%02x%02x%02x at=%d,%d %dx%d \"%s\"\n",
+				   name, screen, what, r, fg.red, fg.green, fg.blue, bg.red, bg.green, bg.blue, (int)at.x1, (int)at.y1,
+				   (int)lv_area_get_width(&at), (int)lv_area_get_height(&at), text);
+		}
+	}
+	uint32_t n = lv_obj_get_child_count(o);
+	for (uint32_t i = 0; i < n; i++) contrast_walk(lv_obj_get_child(o, (int32_t)i), screen, name);
+}
+
+static void contrast_audit(const char *name) {
+	lv_display_t *d = lv_display_get_default();
+	contrast_found = 0;
+	for (uint32_t i = 0; i < d->screen_cnt; i++) contrast_walk(d->screens[i], (int)i, name);
+	contrast_walk(lv_layer_top(), -1, name);
+	printf("tour: contrast %s done, %d low-contrast item(s)\n", name, contrast_found);
+}
+
 static void tour_step(lv_timer_t *timer) {
 	(void)timer;
 	static int pending_up = -1, up_x, up_y;
@@ -258,6 +347,10 @@ static void tour_step(lv_timer_t *timer) {
 			printf("tour: timer %s %p period=%u since=%u\n", word, (void *)t->timer_cb, (unsigned)t->period,
 				   (unsigned)(now - t->last_run));
 		}
+	} else if (sscanf(line, "theme %255s", word) == 1) {
+		theme_set_dark(strcmp(word, "light") != 0);
+	} else if (sscanf(line, "contrast %255s", word) == 1) {
+		contrast_audit(word);
 	} else if (sscanf(line, "mkplaylist %255[^\n]", word) == 1) {
 		// A folder playlist made while the player runs, the way one copied
 		// over USB appears: <card>/Playlists/<name>, linked to the demo album.

@@ -65,9 +65,11 @@ static void show_armed(pull_t *pull, bool armed) {
 	if (armed) {
 		lv_obj_remove_style(pull->disc, &theme_style_card, 0);
 		lv_obj_add_style(pull->disc, &theme_style_accent_bg, 0);
-		lv_obj_set_style_image_recolor(pull->icon, lv_color_white(), 0);
+		theme_ink_fill(pull->disc, true);
+		lv_obj_set_style_image_recolor(pull->icon, theme()->on_accent, 0);
 	} else {
 		lv_obj_remove_style(pull->disc, &theme_style_accent_bg, 0);
+		theme_ink_fill(pull->disc, false);
 		lv_obj_add_style(pull->disc, &theme_style_card, 0);
 		lv_obj_remove_local_style_prop(pull->icon, LV_STYLE_IMAGE_RECOLOR, 0);
 	}

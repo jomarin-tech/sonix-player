@@ -28,6 +28,13 @@ typedef enum {
 } ui_text_role_t;
 lv_obj_t *ui_label(lv_obj_t *parent, ui_text_role_t role, const char *text);
 
+// Holds a label to `lines` lines of its own font, cut with an ellipsis after
+// that. A label set to LV_LABEL_LONG_MODE_DOTS whose height follows its text
+// never cuts anything -- it wraps and grows out of its row instead -- so every
+// name that can be long (a track, an artist, a device) goes through this.
+// Set the font first.
+void ui_label_lines(lv_obj_t *label, int lines);
+
 // A round button holding a single glyph.
 typedef enum {
 	UI_BUTTON_PLAIN,   // transparent until pressed

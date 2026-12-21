@@ -54,6 +54,28 @@ def add_playlist_folders(card):
                 os.link(album / file, target)
 
 
+LONG_TITLES = [
+    "Afterglow Over the Harbour Lights (Extended Night Version, Remastered 2024)",
+    "Low Tide and the Long Walk Home Through the Quiet Streets of the Old Town",
+    "Daybreak",
+]
+
+
+def give_long_names(card):
+    """Retag the demo album with names too long for any line, to check layouts."""
+    album = card / "Music/Sonix Demo"
+    for path, title in zip(sorted(album.glob("0*.*")), LONG_TITLES):
+        if path.suffix == ".lrc":
+            continue
+        tagged = path.with_name("tagged" + path.suffix)
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", "0", "-c", "copy",
+                        "-metadata", f"title={title}",
+                        "-metadata", "artist=The Unusually Long Named Orchestra and Friends",
+                        "-metadata", "album=First Light: Collected Recordings from the Lighthouse Sessions",
+                        str(tagged)], check=True)
+        tagged.replace(path)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
@@ -63,6 +85,8 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("build_macos/tour"))
     parser.add_argument("--playlist-folders", action="store_true",
                         help="with --tour: add a Playlists folder of folder playlists to the demo card")
+    parser.add_argument("--long-names", action="store_true",
+                        help="with --tour: give the demo tracks very long titles, artist and album")
     parser.add_argument("--coreaudio", action="store_true", help="exercise Core Audio with muted samples in smoke mode")
     args = parser.parse_args()
     binary = args.binary.resolve()
@@ -74,6 +98,8 @@ def main():
             env = prepare(runtime, demo=True)
             if args.playlist_folders:
                 add_playlist_folders(runtime / "sdcard")
+            if args.long_names:
+                give_long_names(runtime / "sdcard")
             env["SDL_AUDIODRIVER"] = "disk"
             env["SDL_DISKAUDIOFILE"] = str(runtime / "output.pcm")
             env.setdefault("SDL_VIDEODRIVER", "dummy")

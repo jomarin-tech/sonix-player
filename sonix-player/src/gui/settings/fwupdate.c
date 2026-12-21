@@ -175,14 +175,14 @@ static void set_button(int i, const char *key, bool accent, action_fn action) {
 	lv_obj_remove_local_style_prop(btn, LV_STYLE_BG_COLOR, 0);
 	lv_obj_remove_local_style_prop(btn, LV_STYLE_BG_OPA, 0);
 	if (accent) {
-		lv_obj_set_style_bg_color(btn, theme()->accent, 0);
+		theme_fill(btn, theme()->accent);
 		lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
 	} else {
 		lv_obj_add_style(btn, &theme_style_switch, 0);
 	}
 
 	lv_label_set_text(button_labels[i], tr(key));
-	lv_obj_set_style_text_color(button_labels[i], accent ? lv_color_white() : theme()->text_primary, 0);
+	lv_obj_set_style_text_color(button_labels[i], accent ? theme()->on_accent : theme()->text_primary, 0);
 	button_actions[i] = action;
 	lv_obj_set_hidden(btn, false);
 }

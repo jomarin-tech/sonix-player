@@ -389,9 +389,9 @@ static void refresh_kbtype_buttons(void) {
 			continue;
 		}
 		bool on = i == active;
-		lv_obj_set_style_bg_color(kbtype_buttons[i], on ? theme()->accent : theme()->surface_pressed, 0);
+		theme_fill(kbtype_buttons[i], on ? theme()->accent : theme()->surface_pressed);
 		lv_obj_set_style_text_color(lv_obj_get_child(kbtype_buttons[i], 0),
-									on ? lv_color_white() : theme()->text_primary, 0);
+									on ? theme()->on_accent : theme()->text_primary, 0);
 	}
 }
 
@@ -687,8 +687,7 @@ static void index_row(lv_obj_t *parent, const group_t *group, lv_obj_t *target) 
 
 	lv_obj_t *icon = lv_image_create(row);
 	lv_image_set_src(icon, group->icon);
-	lv_obj_set_style_image_recolor(icon, theme()->accent, 0);
-	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
+	lv_obj_add_style(icon, &theme_style_accent_ink, 0);
 	// The glyphs come in several sizes; the index draws them all at one.
 	int32_t w = group->icon->header.w;
 	if (w > 30) {
@@ -708,9 +707,11 @@ static void index_row(lv_obj_t *parent, const group_t *group, lv_obj_t *target) 
 	lv_obj_set_style_text_font(name, &font_ui_24, 0);
 	lv_obj_set_width(name, lv_pct(100));
 	lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+	ui_label_lines(name, 1);
 	lv_obj_t *summary = ui_label(text, UI_TEXT_SUPPORT, tr(group->summary));
 	lv_obj_set_width(summary, lv_pct(100));
 	lv_label_set_long_mode(summary, LV_LABEL_LONG_MODE_DOTS);
+	ui_label_lines(summary, 2);
 
 	lv_obj_t *chevron = lv_image_create(row);
 	lv_image_set_src(chevron, &icon_chevron_right);

@@ -246,7 +246,7 @@ static void timer_cb(lv_timer_t *t) {
 static void theme_refresh(void) {
 	for (int i = 0; i < strip_count; i++) {
 		lv_obj_set_style_bg_color(strips[i]->bar, theme()->surface, 0);
-		lv_obj_set_style_bg_color(strips[i]->hint, theme()->accent, 0);
+		theme_fill(strips[i]->hint, theme()->accent);
 	}
 }
 
@@ -302,7 +302,7 @@ azindex_t *azindex_create(lv_obj_t *screen, gui_config_t *cfg, lv_obj_t *list, i
 	lv_obj_remove_style_all(ix->hint);
 	lv_obj_set_size(ix->hint, 132, 124);
 	lv_obj_align(ix->hint, LV_ALIGN_CENTER, 0, 0);
-	lv_obj_set_style_bg_color(ix->hint, theme()->accent, 0);
+	theme_fill(ix->hint, theme()->accent);
 	lv_obj_set_style_bg_opa(ix->hint, LV_OPA_90, 0);
 	lv_obj_set_style_radius(ix->hint, 26, 0);
 	lv_obj_set_scrollable(ix->hint, false);
@@ -312,7 +312,7 @@ azindex_t *azindex_create(lv_obj_t *screen, gui_config_t *cfg, lv_obj_t *list, i
 	ix->hint_label = lv_label_create(ix->hint);
 	lv_label_set_text(ix->hint_label, "");
 	lv_obj_set_style_text_font(ix->hint_label, &font_ui_64_bold, 0);
-	lv_obj_set_style_text_color(ix->hint_label, lv_color_white(), 0);
+	lv_obj_set_style_text_color(ix->hint_label, theme()->on_accent, 0);
 	lv_obj_center(ix->hint_label);
 
 	strips[strip_count++] = ix;

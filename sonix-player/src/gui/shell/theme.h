@@ -63,6 +63,11 @@ extern lv_style_t theme_style_accent_bg;
 // white on the olive one. Pair the two instead of hard-coding white.
 extern lv_style_t theme_style_on_accent;
 
+// Text and monochrome icons drawn in the accent colour itself, on the page --
+// a caption, a group's glyph. A style, so it follows a palette change the way
+// a colour copied out of theme() at build time cannot.
+extern lv_style_t theme_style_accent_ink;
+
 // Raised surfaces -- sheets, chips, the mini-player -- and hairlines.
 extern lv_style_t theme_style_elevated;
 extern lv_style_t theme_style_divider;
@@ -119,5 +124,25 @@ void theme_set_dark(bool dark);
 // alone entirely. Off by default, persists in the config.
 bool theme_dynamic_tint(void);
 void theme_set_dynamic_tint(bool on);
+
+// --- ink on a fill ---------------------------------------------------------
+//
+// The accent is light (the lime of the dark theme), so text and icons on an
+// accent fill have to be dark to read; on a dark fill they stay as they are.
+
+// The ink that reads on `bg`: on_accent on a light fill, text_primary on a
+// dark one -- whichever contrasts more.
+lv_color_t theme_ink_on(lv_color_t bg);
+
+// Fills `obj` with `bg` (its main part, default state) and inks the text and
+// monochrome icons inside it to match: the ones there now and any created
+// later. A fill the theme's normal text already reads on takes the ink off
+// again, so a pill can be switched between the accent and a surface with this
+// one call. Objects inside that paint their own fill are left to it.
+void theme_fill(lv_obj_t *obj, lv_color_t bg);
+
+// The inking alone, for an object whose fill comes from a style
+// (theme_style_accent_bg). `on_fill` false takes it off.
+void theme_ink_fill(lv_obj_t *obj, bool on_fill);
 
 #endif // THEME_H

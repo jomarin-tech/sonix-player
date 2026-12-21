@@ -19,6 +19,7 @@ lv_style_t theme_style_switch_checked; // switch indicator, on state
 lv_style_t theme_style_accent_bg;	   // anything that must follow the accent
 lv_style_t theme_style_slider_track;   // a slider's unfilled part
 lv_style_t theme_style_on_accent;
+lv_style_t theme_style_accent_ink;
 lv_style_t theme_style_elevated;
 lv_style_t theme_style_divider;
 lv_style_t theme_style_text_quiet;
@@ -223,6 +224,8 @@ static void apply_palette(void) {
 	lv_style_set_bg_color(&theme_style_accent_bg, active->accent);
 	lv_style_set_bg_color(&theme_style_slider_track, active->text_secondary);
 
+	lv_style_set_text_color(&theme_style_accent_ink, active->accent);
+	lv_style_set_image_recolor(&theme_style_accent_ink, active->accent);
 	lv_style_set_text_color(&theme_style_on_accent, active->on_accent);
 	lv_style_set_image_recolor(&theme_style_on_accent, active->on_accent);
 	lv_style_set_bg_color(&theme_style_elevated, active->elevated);
@@ -266,6 +269,8 @@ void theme_init(void) {
 	lv_style_init(&theme_style_slider_track);
 	lv_style_set_bg_opa(&theme_style_slider_track, LV_OPA_40);
 	lv_style_set_radius(&theme_style_slider_track, LV_RADIUS_CIRCLE);
+	lv_style_init(&theme_style_accent_ink);
+	lv_style_set_image_recolor_opa(&theme_style_accent_ink, LV_OPA_COVER);
 	lv_style_init(&theme_style_on_accent);
 	lv_style_set_image_recolor_opa(&theme_style_on_accent, LV_OPA_COVER);
 	lv_style_init(&theme_style_elevated);
@@ -326,6 +331,175 @@ void theme_register_refresh(theme_refresh_cb_t cb) {
 }
 
 const theme_palette_t *theme(void) { return active; }
+
+// --- ink on a fill ---------------------------------------------------------
+
+static double ink_channel(uint8_t v) {
+	double c = v / 255.0;
+	return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) * ((c + 0.055) / 1.055) * (1.0 + 0.4 * (c - 0.5));
+}
+
+// Relative luminance, close enough to WCAG's for choosing between two inks.
+static double ink_luminance(lv_color_t c) {
+	return 0.2126 * ink_channel(c.red) + 0.7152 * ink_channel(c.green) + 0.0722 * ink_channel(c.blue);
+}
+
+static double ink_contrast(lv_color_t a, lv_color_t b) {
+	double la = ink_luminance(a), lb = ink_luminance(b);
+	return la > lb ? (la + 0.05) / (lb + 0.05) : (lb + 0.05) / (la + 0.05);
+}
+
+lv_color_t theme_ink_on(lv_color_t bg) {
+	return ink_contrast(active->on_accent, bg) > ink_contrast(active->text_primary, bg) ? active->on_accent
+																						  : active->text_primary;
+}
+
+static void ink_child_created_cb(lv_event_t *e);
+
+// Whether this file inked `obj`: those carry its child-created handler, and
+// only those lose the ink again.
+static bool inked(lv_obj_t *obj) {
+	uint32_t n = lv_obj_get_event_count(obj);
+	for (uint32_t i = 0; i < n; i++) {
+		if (lv_event_dsc_get_cb(lv_obj_get_event_dsc(obj, i)) == ink_child_created_cb) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Whether `obj` carries, as its own `prop`, one of the inks this file draws
+// with -- either palette's, since the palette may have changed since.
+static bool is_ink(lv_obj_t *obj, lv_style_prop_t prop) {
+	lv_style_value_t v;
+	if (lv_obj_get_local_style_prop(obj, prop, &v, 0) != LV_STYLE_RES_FOUND) {
+		return false;
+	}
+	return lv_color_eq(v.color, palette_dark.on_accent) || lv_color_eq(v.color, palette_light.on_accent);
+}
+
+// Inks (or, with `apply` false, un-inks) `obj` and what is inside it. The ink
+// is set locally, which outranks the text and icon styles the pages add. An
+// image only takes the colour when it is recoloured at all, so setting it on
+// artwork is harmless.
+static void ink_tree(lv_obj_t *obj, bool apply, lv_color_t ink, bool root) {
+	if (!root && lv_obj_get_style_bg_opa(obj, 0) >= LV_OPA_70) {
+		return; // paints its own fill: what is inside reads against that
+	}
+	bool icon = lv_obj_check_type(obj, &lv_image_class);
+	if (apply) {
+		lv_obj_set_style_text_color(obj, ink, 0);
+		if (icon) {
+			lv_obj_set_style_image_recolor(obj, ink, 0);
+		}
+		if (!inked(obj)) {
+			lv_obj_add_event_cb(obj, ink_child_created_cb, LV_EVENT_CHILD_CREATED, NULL);
+		}
+	} else if (inked(obj)) {
+		// Only the ink this file put there comes off: a colour the page set
+		// itself since -- the plain text colour of a pill that is no longer
+		// chosen -- is the page's, and stays.
+		if (is_ink(obj, LV_STYLE_TEXT_COLOR)) {
+			lv_obj_remove_local_style_prop(obj, LV_STYLE_TEXT_COLOR, 0);
+		}
+		if (icon && is_ink(obj, LV_STYLE_IMAGE_RECOLOR)) {
+			lv_obj_remove_local_style_prop(obj, LV_STYLE_IMAGE_RECOLOR, 0);
+		}
+		lv_obj_remove_event_cb(obj, ink_child_created_cb);
+	}
+	uint32_t n = lv_obj_get_child_count(obj);
+	for (uint32_t i = 0; i < n; i++) {
+		ink_tree(lv_obj_get_child(obj, (int32_t)i), apply, ink, false);
+	}
+}
+
+// A label or icon added to an inked object after the fact -- a button whose
+// caption is made after its fill -- takes the same ink.
+static void ink_child_created_cb(lv_event_t *e) {
+	lv_obj_t *parent = lv_event_get_current_target(e);
+	lv_obj_t *child = lv_event_get_param(e);
+	if (child && lv_obj_get_parent(child) == parent) {
+		ink_tree(child, true, lv_obj_get_style_text_color(parent, 0), false);
+	}
+}
+
+// The objects a fill was set on, so their ink can follow a palette change: a
+// fill drawn from theme_style_accent_bg changes colour by itself, and the ink
+// has to change with it.
+static lv_obj_t **ink_roots;
+static int ink_root_count;
+static int ink_root_capacity;
+
+static void ink_root_deleted_cb(lv_event_t *e) {
+	lv_obj_t *obj = lv_event_get_current_target(e);
+	for (int i = 0; i < ink_root_count; i++) {
+		if (ink_roots[i] == obj) {
+			ink_roots[i] = ink_roots[--ink_root_count];
+			return;
+		}
+	}
+}
+
+static void ink_root_remember(lv_obj_t *obj) {
+	for (int i = 0; i < ink_root_count; i++) {
+		if (ink_roots[i] == obj) {
+			return;
+		}
+	}
+	if (ink_root_count == ink_root_capacity) {
+		int wanted = ink_root_capacity ? ink_root_capacity * 2 : 64;
+		lv_obj_t **grown = realloc(ink_roots, (size_t)wanted * sizeof(*grown));
+		if (!grown) {
+			return; // the ink stays as set; it only misses a later palette change
+		}
+		ink_roots = grown;
+		ink_root_capacity = wanted;
+	}
+	ink_roots[ink_root_count++] = obj;
+	lv_obj_add_event_cb(obj, ink_root_deleted_cb, LV_EVENT_DELETE, NULL);
+}
+
+// Inks `obj` for its fill colour: dark ink on a light fill the theme's text
+// does not read on, none otherwise. When the fill is first set the opacity is
+// not looked at -- pages set it after the colour as often as before -- but a
+// palette change finds every page finished, and there a fill that is not
+// painted (an idle tab keeps the accent as its colour, at no opacity) inks
+// nothing.
+static void ink_for_fill(lv_obj_t *obj, bool check_opa) {
+	lv_color_t bg = lv_obj_get_style_bg_color(obj, 0);
+	bool painted = !check_opa || lv_obj_get_style_bg_opa(obj, 0) >= LV_OPA_70;
+	bool needs_ink = painted && ink_contrast(active->text_primary, bg) < 3.0;
+	ink_tree(obj, needs_ink, theme_ink_on(bg), true);
+}
+
+void theme_fill(lv_obj_t *obj, lv_color_t bg) {
+	if (!obj) {
+		return;
+	}
+	lv_obj_set_style_bg_color(obj, bg, 0);
+	ink_root_remember(obj);
+	ink_for_fill(obj, false);
+}
+
+void theme_ink_fill(lv_obj_t *obj, bool on_fill) {
+	if (!obj) {
+		return;
+	}
+	if (on_fill) {
+		ink_root_remember(obj);
+		ink_for_fill(obj, false);
+	} else {
+		ink_tree(obj, false, active->text_primary, true);
+	}
+}
+
+// After a palette change: every remembered fill is inked again for the colour
+// it paints now.
+static void ink_refresh_all(void) {
+	for (int i = 0; i < ink_root_count; i++) {
+		ink_for_fill(ink_roots[i], true);
+	}
+}
 
 bool theme_is_dark(void) { return active->dark; }
 
@@ -423,6 +597,7 @@ static void refresh_all(void) {
 	for (int i = 0; i < refresh_cb_count; i++) {
 		refresh_cbs[i]();
 	}
+	ink_refresh_all();
 }
 
 void theme_toggle(void) {

@@ -6,7 +6,7 @@ key p
 wait 1200
 key p
 wait 1200
-tap 240 714
+tap 240 756
 wait 700
 tap 240 750
 wait 1000

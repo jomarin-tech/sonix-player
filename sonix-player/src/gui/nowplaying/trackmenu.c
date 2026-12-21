@@ -816,6 +816,7 @@ static void queue_drop_line_show(int before) {
 		lv_obj_set_style_shadow_width(queue_drop_line, 0, 0);
 		lv_obj_set_style_pad_all(queue_drop_line, 0, 0);
 		lv_obj_add_style(queue_drop_line, &theme_style_accent_bg, 0);
+		theme_ink_fill(queue_drop_line, true);
 		lv_obj_set_style_radius(queue_drop_line, 2, 0);
 		lv_obj_set_size(queue_drop_line, lv_obj_get_width(queue_body), 4);
 	}

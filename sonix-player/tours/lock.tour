@@ -14,7 +14,7 @@ shot l2_tap_ignored.png
 drag 240 400 240 200
 wait 800
 shot l3_unlocked.png
-tap 240 714
+tap 240 756
 wait 700
 tap 240 750
 wait 1000
